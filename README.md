@@ -1,60 +1,51 @@
 # ResQLink
 
-A live emergency coordination board. Someone reports an emergency from a phone, a dispatcher sends a unit from the web, and the responder gets the job on a second phone.
+Report an emergency by talking to your phone. A dispatcher sees it on a map and sends help. The responder gets the job on their phone.
 
-> **Status: concluded (29 December 2026).** The project worked and is finished. The live demo is switched off and no further updates are planned. The code stays here so that anyone can host a copy. See the **[setup guide](docs/SETUP_SEPARATE_CLOUDFLARE.md)**.
+**Status: finished.** It worked, the live demo is now off, and there will be no more updates. You can still [host your own copy](docs/SETUP_SEPARATE_CLOUDFLARE.md).
 
-> **This is a prototype.** Do not use it for real emergencies. Call your local emergency number.
+**This is a hackathon prototype. Never use it for a real emergency.**
 
-Built by [indexable-source](https://github.com/indexable-source) for a hackathon, set around KLH Bowrampet in Hyderabad.
+## How it works
 
-## The three screens
+1. **Someone reports.** They tap one button and say "my friend cut his palm". The AI writes the report. The phone sends its location and camera pictures, and shows first-aid steps.
+2. **A dispatcher sends help.** The web page shows the report, the camera and a map. It also shows which areas lose cover if you send each unit.
+3. **A responder goes.** Their phone buzzes, shows the route and shares their location while they drive.
 
-| Who | Where | What they do |
-|---|---|---|
-| Reporter | `/reporter` or the Android app | Says what happened. The AI files the report. The phone sends its camera picture and GPS position, and shows first-aid steps one at a time. |
-| Dispatcher | `/` in a desktop browser | Sees reports by priority, the live camera picture and the map. Sends a unit and messages the crew. |
-| Responder | `/responder` or the Android app | Gets the job, the route and an alert. Updates the status and shares GPS while driving. |
+If the caller says "it's still bleeding", the report becomes more urgent for everyone.
 
-## What makes it different
+## Run your own
 
-- **Reporting by voice.** If the caller says "it's still bleeding", the priority changes on the board.
-- **The cost of each dispatch.** Before you send a unit, the board shows which areas lose cover.
-- **Fixed first-aid text.** The app shows steps written in advance. The AI is told to choose a card and not to invent treatment.
+You need a free Cloudflare account, Git and Node.js 22 or newer.
 
-## What was tested
+```bash
+git clone https://github.com/indexable-source/hackerrankstuff.git
+cd hackerrankstuff
+npm ci
+```
 
-These parts worked on the live site, tested in a desktop browser with a test camera and a recorded voice:
+Then add your Cloudflare details and run `npm run deploy`. The [setup guide](docs/SETUP_SEPARATE_CLOUDFLARE.md) explains each step, including the Android apps.
 
-- A spoken or typed report appeared on the board with its GPS position.
-- Camera pictures reached the dispatcher and the responder, about one each second.
-- A unit was sent, followed a road route and moved with GPS.
-- A dropped voice call reconnected.
+## Good to know
 
-The final "Job done" tap and the Android install were not formally tested.
+- There is no login. Anyone with the link can see and change everything.
+- Travel times are estimates.
+- It worked on the live site in browser tests. The last "Job done" tap and the Android install were not formally tested.
+- The Android apps on the Releases page no longer work, because the old demo is off. The guide shows how to build new ones.
 
-## Known limits
+## What is inside
 
-- There is no login. Anyone with the link can see reports, send units and clear the board.
-- Travel times are estimates and do not include live traffic.
-- The three units and their starting points are examples, set in `web/shared/core.js`.
-- The Android apps are thin wrappers around the website, so they need internet.
-- The APKs on the Releases page point to the old demo, which is off. Build your own with the setup guide.
-
-## How it is built
-
-- One Cloudflare Worker with a SQLite Durable Object stores the data and updates the screens live.
-- Voice uses Gemini Live. Cloudflare Workers AI is the backup.
-- Maps use OpenFreeMap and OpenStreetMap data. Routes use the public OSRM server.
-- The screens are plain HTML, CSS and JavaScript.
-
-| Folder | Contents |
+| Folder | What it is |
 |---|---|
-| `web/` | The three screens and shared logic |
-| `worker/` | Server code and tests |
+| `web/` | The three screens |
+| `worker/` | The server (Cloudflare Workers) |
 | `android/` | The two Android apps |
-| `docs/` | Setup guide and the screen mockup |
+| `docs/` | The setup guide |
 
-## License
+Voice uses Gemini Live. Maps use OpenFreeMap and OpenStreetMap.
 
-See [LICENSE](LICENSE).
+Built by [indexable-source](https://github.com/indexable-source). See the [license](LICENSE).
+
+---
+
+my fastest vibe coding time to ship these did in under 40 min. holy trinity of subagents smart models and delusional vibecoding. dont use this it is slop
