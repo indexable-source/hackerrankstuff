@@ -78,6 +78,7 @@
     var getFrameDataUrl = opts.getFrameDataUrl || function () { return null; };
     var getActiveIncidentSummary = opts.getActiveIncidentSummary || function () { return null; };
     var onStateChange = opts.onStateChange || noop;
+    var callerText = '', turnText = '', aiText = '', filing = false;
     var onToolCall = opts.onToolCall || function () { return Promise.resolve({ ok: true }); };
     var onReply = opts.onReply || noop;
 
@@ -431,6 +432,20 @@
       });
     }
 
+    // Safety net: the AI answered but filed no report, so file it from what the caller said.
+    function fileFromTranscript() {
+      var said = callerText.trim();
+      if (filing || said.length < 12 || getActiveIncidentSummary()) return;
+      filing = true;
+      root.ResQSync.aiTriage({ transcript: said, analyzeImage: false }).then(function (resp) {
+        var calls = (resp && resp.toolCalls) || [];
+        if (getActiveIncidentSummary() || !calls.some(function (c) { return c.name === 'set_incident'; })) return;
+        return calls.reduce(function (chain, c) {
+          return chain.then(function () { return onToolCall(c.name, c.args || {}); });
+        }, Promise.resolve());
+      }).catch(function () {}).then(function () { filing = false; });
+    }
+
     function handleParsedMessage(msg) {
       if (!msg || typeof msg !== 'object') return;
 
@@ -448,12 +463,18 @@
           stopPlayback();
         }
         if (sc.outputTranscription && sc.outputTranscription.text) {
-          transcript = String(sc.outputTranscription.text).trim();
+          aiText += sc.outputTranscription.text;
+          transcript = aiText.trim();
           emitState();
         } else if (sc.inputTranscription && sc.inputTranscription.text) {
-          transcript = 'You: ' + String(sc.inputTranscription.text).trim();
+          if (aiText) { aiText = ''; turnText = ''; }
+          turnText += sc.inputTranscription.text;
+          callerText = (callerText + sc.inputTranscription.text).slice(-1200);
+          transcript = 'You: ' + turnText.trim();
           emitState();
         }
+        if (sc.turnComplete || sc.generationComplete) aiText = '';
+        if (sc.turnComplete) { turnText = ''; fileFromTranscript(); }
         if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
           var parts = sc.modelTurn.parts;
           for (var i = 0; i < parts.length; i++) {
@@ -463,10 +484,6 @@
               if (mt.indexOf('audio/') === 0) {
                 enqueuePcmAudio(part.inlineData.data, mt);
               }
-            }
-            if (part && typeof part.text === 'string' && part.text.trim()) {
-              transcript = part.text.trim();
-              emitState();
             }
           }
         }
@@ -690,12 +707,16 @@
             return;
           }
           var cleanModel = String(tokenResp.model || 'gemini-2.5-flash-native-audio-preview-12-2025').replace(/^models\//, '');
+          callerText = ''; turnText = ''; aiText = '';
           var setupMsg = {
             setup: {
               model: 'models/' + cleanModel,
               generationConfig: {
-                responseModalities: ['AUDIO']
+                responseModalities: ['AUDIO'],
+                thinkingConfig: { thinkingBudget: 0 }
               },
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
               contextWindowCompression: {
                 slidingWindow: {}
               },

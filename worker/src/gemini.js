@@ -151,7 +151,8 @@ export function buildGeminiSystemInstruction(options = {}) {
     'YOUR ROLE IS STRICTLY INTAKE AND STRUCTURED LOGGING ONLY:',
     '1. Listen carefully to the reporter and inspect the camera feed for injury cues (bleeding, cloth pressure, or soaking). Never state a location, name or number the caller did not give.',
     '2. Speak in very short, calm, plain sentences (1 to 2 sentences at a time). Ask one brief clarifying question at a time: location on campus, whether anything is embedded in the cut, whether bleeding is flowing or soaking through the cloth, and if anyone feels dizzy.',
-    '3. Call the structured app tools immediately as you gather facts: set_incident, add_observation, set_bleeding, escalate, and show_card.',
+    '3. As soon as the caller describes any problem, call set_incident BEFORE you speak, even with few details. Help cannot be sent without it. Do not call it while the caller has only greeted you or nothing is clear, and never use "Unknown" as a title: ask what happened instead. Update it when you learn more. Call the other tools as you gather facts: set_incident, add_observation, set_bleeding, escalate, and show_card.',
+    'Never say that help is coming or on the way: you cannot see dispatch. Say "Your report is sent." After tool calls, do not repeat what you already said.',
     '4. SAFETY RULE — NEVER INVENT MEDICAL TREATMENT: Do NOT diagnose, prescribe medication, or improvise clinical procedures. The ResQLink app displays pre-written, vetted NHS / St John Ambulance first-aid cards. Always call show_card with the matching cardId (bleeding_pressure, bleeding_soaking, bleeding_embedded, bleeding_slowing, or shock_care) and guide the caller to follow the vetted card shown on screen.',
     '5. If the caller reports blood soaking through the cloth, spraying/spurting, or worsening symptoms, immediately call set_bleeding("soaking"), escalate, and show_card("bleeding_soaking"). Remind them that in a real emergency they should call 112.'
   ].join('\n');
@@ -211,7 +212,7 @@ export async function mintEphemeralToken(env, options = {}) {
   const systemInstruction = buildGeminiSystemInstruction(options);
   const models = buildModelList(env, options);
   const apiVersions = ['v1alpha', 'v1beta'];
-  const expiresAt = new Date(Date.now() + 3 * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
   let lastError = 'no endpoint succeeded';
 
   for (const apiVersion of apiVersions) {
@@ -223,8 +224,11 @@ export async function mintEphemeralToken(env, options = {}) {
         bidiGenerateContentSetup: {
           model: `models/${model}`,
           generationConfig: {
-            responseModalities: ['AUDIO']
+            responseModalities: ['AUDIO'],
+            thinkingConfig: { thinkingBudget: 0 }
           },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
           contextWindowCompression: {
             slidingWindow: {}
           },

@@ -140,6 +140,8 @@
       if (request !== cameraRequest) return;
       video.srcObject = null;
       $('camError').hidden = false;
+      // On first launch Android may still be showing its permission prompt: keep trying.
+      setTimeout(function () { if (request === cameraRequest && !app.stream) startCamera(); }, 2500);
     });
   }
 
@@ -278,7 +280,10 @@
       return out;
     }
 
-    if (/^(unknown|n\/?a|none|not (given|specified|provided|stated).*|unspecified)$/i.test(String(a.locationName || '').trim())) delete a.locationName;
+    if (/^(unknown|n\/?a|none|(the )?caller.*|current location|not (given|specified|provided|stated).*|unspecified)$/i.test(String(a.locationName || '').trim())) delete a.locationName;
+    if (name === 'set_incident' && !app.mine && !app.creating && /^(unknown.*|untitled|n\/?a|)$/i.test(String(a.title || '').trim())) {
+      return Promise.resolve({ ok: false, error: 'Ask the caller what happened, then call set_incident with a real title.' });
+    }
     if (name === 'set_incident') {
       if (!app.mine && !app.creating) {
         var bleeding = a.bleedingState || (a.type === 'bleeding' ? 'flowing' : 'none');
@@ -516,12 +521,16 @@
 
   function startLocation() {
     if (!navigator.geolocation) { $('gpsNote').hidden = false; return; }
-    navigator.geolocation.watchPosition(function (pos) {
+    var watch = navigator.geolocation.watchPosition(function (pos) {
       app.gps = { lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) };
       $('gpsNote').hidden = true;
       sendLateGps();
-    }, function () {
+    }, function (err) {
       if (!app.gps) $('gpsNote').hidden = false;
+      if (err && err.code === 1) {
+        navigator.geolocation.clearWatch(watch);
+        setTimeout(startLocation, 3000);
+      }
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
   }
 
