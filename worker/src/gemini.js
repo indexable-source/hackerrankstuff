@@ -5,8 +5,9 @@ export const DEFAULT_LIVE_MODEL = 'gemini-2.5-flash-native-audio-preview-12-2025
 
 export const LIVE_MODEL_CANDIDATES = [
   'gemini-2.5-flash-native-audio-preview-12-2025',
-  'gemini-live-1',
-  'gemini-3.1-flash-live-preview'
+  'gemini-2.5-flash-native-audio-latest',
+  'gemini-3.1-flash-live-preview',
+  'gemini-4-live'
 ];
 
 export const GEMINI_FUNCTION_DECLARATIONS = [
@@ -216,16 +217,19 @@ export async function mintEphemeralToken(env, options = {}) {
       const endpoint = `https://generativelanguage.googleapis.com/${apiVersion}/auth_tokens`;
       const payload = {
         uses: 1,
-        expire_time: expiresAt,
-        live_connect_constraints: {
+        expireTime: expiresAt,
+        bidiGenerateContentSetup: {
           model: `models/${model}`,
-          config: {
-            response_modalities: ['AUDIO'],
-            system_instruction: {
-              parts: [{ text: systemInstruction }]
-            },
-            tools: GEMINI_TOOLS
-          }
+          generationConfig: {
+            responseModalities: ['AUDIO']
+          },
+          contextWindowCompression: {
+            slidingWindow: {}
+          },
+          systemInstruction: {
+            parts: [{ text: systemInstruction }]
+          },
+          tools: GEMINI_TOOLS
         }
       };
 
@@ -274,7 +278,7 @@ export async function mintEphemeralToken(env, options = {}) {
           model,
           apiVersion,
           wsUrl,
-          expiresAt: (data && data.expire_time) || expiresAt,
+          expiresAt: (data && (data.expireTime || data.expire_time)) || expiresAt,
           tools: GEMINI_TOOLS,
           systemInstruction
         };

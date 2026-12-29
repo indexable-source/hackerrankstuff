@@ -449,8 +449,11 @@ async function runTests() {
         fetch: async (url, init) => {
           assert.match(url, /generativelanguage\.googleapis\.com\/v1alpha\/auth_tokens/);
           assert.equal(init.headers['x-goog-api-key'], fakeSecret);
+          const sentBody = JSON.parse(init.body);
+          assert.ok(sentBody.bidiGenerateContentSetup, 'auth_tokens payload must use bidiGenerateContentSetup');
+          assert.ok(sentBody.expireTime, 'auth_tokens payload must use expireTime');
           return new Response(
-            JSON.stringify({ name: 'auth_tokens/ephemeral-demo-token', expire_time: '2026-12-29T15:00:00Z' }),
+            JSON.stringify({ name: 'auth_tokens/ephemeral-demo-token', expireTime: '2026-12-29T15:00:00Z' }),
             { status: 200 }
           );
         }

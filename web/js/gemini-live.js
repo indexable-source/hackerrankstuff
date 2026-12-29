@@ -751,7 +751,7 @@
             return;
           }
           if (wasLive) {
-            var codeNote = ev && ev.code ? (' (code ' + ev.code + ')') : '';
+            var codeNote = ev && ev.code ? (' (code ' + ev.code + (ev.reason ? ': ' + String(ev.reason).slice(0, 90) : '') + ')') : '';
             enterRehearsalMode('Gemini Live disconnected' + codeNote + ' — switched cleanly to 1-tap controls.');
             finish({ mode: 'rehearsal' });
           }
