@@ -1,0 +1,24 @@
+# ResQLink — KLH Hyderabad Emergency Resource Coordination Platform
+name = "resqlink-demo"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Static web UIs (Desktop Command, Android 13 Reporter, Android 8.1 Responder).
+[assets]
+directory = "../web"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[vars]
+GEMINI_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
+DEMO_RESET_PIN = ""
+
+# Singleton Durable Object room backed by SQLite storage + WebSocket Hibernation.
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "ResQLinkRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ResQLinkRoom"]

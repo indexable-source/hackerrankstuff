@@ -1,0 +1,179 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Core, Worker & ES2015 checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:core
+      - run: npm run test:worker
+      - run: npm run check:es2015
+      - run: npm run check:deploy
+
+  android:
+    name: Build Reporter & Responder APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 zip
+      - name: Build both zero-Gradle APKs
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://resqlink-demo.idkdontask.workers.dev' }}
+        run: |
+          chmod +x android/build-all.sh
+          PATH="$PWD/node_modules/.bin:$PATH" ./android/build-all.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: resqlink-apks
+          path: |
+            ResQLink-Reporter.apk
+            ResQLink-Responder.apk
+          retention-days: 14
+
+  gate:
+    name: Check separate Cloudflare credentials
+    needs: [test, android]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.test.result == 'success' && needs.android.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Deploy skipped. Set BOTH CLOUDFLARE_API_TOKEN (secret) and CLOUDFLARE_ACCOUNT_ID (variable) for your separate Cloudflare account."
+          fi
+
+  deploy:
+    name: Deploy to separate Cloudflare account
+    needs: [gate, android]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: production
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Download CI-built APKs as fallback
+        uses: actions/download-artifact@v7
+        with:
+          name: resqlink-apks
+          path: build-apks
+      - name: Stage latest Release APKs (fallback to CI-built APKs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern 'ResQLink-*.apk' --dir web --clobber || echo "::warning::No GitHub Release APKs yet; staging freshly built CI APKs."
+          if [ ! -f web/ResQLink-Reporter.apk ] && [ -f build-apks/ResQLink-Reporter.apk ]; then
+            cp build-apks/ResQLink-Reporter.apk web/ResQLink-Reporter.apk
+          fi
+          if [ ! -f web/ResQLink-Responder.apk ] && [ -f build-apks/ResQLink-Responder.apk ]; then
+            cp build-apks/ResQLink-Responder.apk web/ResQLink-Responder.apk
+          fi
+          ls -lh web/ResQLink-*.apk
+      - name: Generate web/app.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          node .github/app-json.mjs "$TAG" > web/app.json
+          cat web/app.json
+      - name: Deploy Worker and static web assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
+      - name: Sync optional Worker API secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ORS_API_KEY: ${{ secrets.ORS_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf '%s' "$GEMINI_API_KEY" | node scripts/safe-deploy.mjs secret GEMINI_API_KEY
+          else
+            echo "GEMINI_API_KEY not set — skipping Worker secret sync (fallback cards mode active)."
+          fi
+          if [ -n "$ORS_API_KEY" ]; then
+            printf '%s' "$ORS_API_KEY" | node scripts/safe-deploy.mjs secret ORS_API_KEY
+          else
+            echo "ORS_API_KEY not set — skipping Worker secret sync (KLH cached corridors active)."
+          fi
+      - name: Verify live deployment
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://resqlink-demo.idkdontask.workers.dev' }}
+        run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "::warning::SITE_URL variable not set — skipping live HTTP verification."
+            exit 0
+          fi
+          BASE="${SITE_URL%/}"
+          check_200() {
+            path="$1"
+            for i in $(seq 1 12); do
+              code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE$path" || true)"
+              if [ "$code" = "200" ]; then
+                echo "OK $BASE$path -> 200"
+                return 0
+              fi
+              echo "Waiting for $BASE$path (got $code, attempt $i/12)..."
+              sleep 5
+            done
+            echo "::error::Failed live check for $BASE$path (last HTTP $code)"
+            return 1
+          }
+          check_200 "/api/health"
+          check_200 "/"
+          check_200 "/reporter"
+          check_200 "/responder"

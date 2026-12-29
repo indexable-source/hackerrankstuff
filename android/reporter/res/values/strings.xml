@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ResQLink Reporter</string>
+    <string name="site_url" translatable="false">https://resqlink-demo.idkdontask.workers.dev</string>
+</resources>

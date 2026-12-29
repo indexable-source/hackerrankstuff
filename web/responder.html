@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#111316" />
+  <title>ResQLink Responder — Field Unit</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icons/icon-responder-192.png" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/responder.css" />
+</head>
+<body class="responder-body">
+  <header class="topbar" role="banner">
+    <div class="topbar-row">
+      <div class="topbar-left">
+        <span class="badge-drill" title="Training &amp; demonstration mode">DRILL</span>
+        <label class="sr-only" for="unitSelect">Select responder unit</label>
+        <select id="unitSelect" class="unit-select mono" aria-label="Responder unit">
+          <option value="AMB-01">AMB-01 (TSPA Post)</option>
+          <option value="AMB-02" selected>AMB-02 (Gandipet Hub)</option>
+          <option value="RES-03">RES-03 (Moinabad Bike)</option>
+        </select>
+      </div>
+      <div class="topbar-right">
+        <span id="kitBadge" class="kit-badge mono">KITS 5/5</span>
+        <span id="connPill" class="conn-pill conn-syncing" title="Sync status">
+          <span class="conn-dot"></span>
+          <span id="connLabel" class="mono">SYNC</span>
+        </span>
+        <button id="btnCall112" type="button" class="btn-112 mono">Call 112</button>
+        <button id="btnSetup" type="button" class="btn-setup mono is-hidden" title="Server URL setup">SRV</button>
+      </div>
+    </div>
+  </header>
+
+  <section id="escalationBanner" class="escalation-banner is-hidden" role="alert" aria-live="assertive">
+    <div class="escalation-inner">
+      <div class="escalation-head">
+        <span id="escalationTag" class="escalation-tag mono">PRIORITY ALERT</span>
+        <span id="escalationTime" class="escalation-time mono"></span>
+      </div>
+      <div id="escalationTitle" class="escalation-title">Escalation Alert</div>
+      <div id="escalationDetail" class="escalation-detail"></div>
+      <div class="escalation-actions">
+        <button id="btnAckAlert" type="button" class="btn-esc-ack">Acknowledge</button>
+        <button id="btnSpeakAlert" type="button" class="btn-esc-speak">Read Aloud</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="main-wrap" role="main">
+    <!-- STANDBY VIEW (when unit status === 'available' and unassigned) -->
+    <div id="standbyView" class="view-pane">
+      <section class="card standby-hero">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">FIELD UNIT STANDBY</div>
+            <h1 id="standbyUnitName" class="unit-title">Ambulance 02 — Gandipet Central Hub</h1>
+          </div>
+          <span class="status-pill status-available mono">READY</span>
+        </div>
+
+        <div class="base-grid">
+          <div class="base-cell">
+            <div class="cell-label mono">FIXED BASE</div>
+            <div id="standbyBaseName" class="cell-value">Gandipet / Kokapet Hub</div>
+            <div id="standbyCoords" class="cell-sub mono">17.3855, 78.3440</div>
+          </div>
+          <div class="base-cell">
+            <div class="cell-label mono">CREW &amp; KITS</div>
+            <div id="standbyCrew" class="cell-value">EMT Karthik &amp; Sneha</div>
+            <div id="standbyKitsText" class="cell-sub mono">5 / 5 trauma kits loaded</div>
+          </div>
+        </div>
+
+        <div id="standbyCaps" class="chip-row"></div>
+
+        <div class="readiness-note">
+          <strong>Zero camera / zero mic unit.</strong> Waiting for Command Board dispatch. Keep screen awake — new dispatches and escalations will flash crimson and sound an audible chime.
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">SECTOR AWARENESS (READ-ONLY)</div>
+            <h2 class="section-title">Queued KLH Hyderabad Incidents</h2>
+          </div>
+          <span id="queueCountBadge" class="count-badge mono">0 ACTIVE</span>
+        </div>
+        <div id="standbyQueueList" class="queue-list">
+          <div class="empty-note">Syncing KLH Hyderabad sector feed...</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ACTIVE MISSION VIEW (when unit has an assignedIncidentId) -->
+    <div id="missionView" class="view-pane is-hidden">
+      <!-- 1. Mission Header -->
+      <section class="card mission-banner">
+        <div class="mission-top">
+          <div class="mission-badges">
+            <span id="missionId" class="mono id-chip">INC-000</span>
+            <span id="missionSev" class="badge-sev badge-sev-high">HIGH</span>
+            <span id="missionPriority" class="priority-chip mono">PRI 80</span>
+          </div>
+          <span id="missionUnitStatus" class="status-pill status-assigned mono">ASSIGNED</span>
+        </div>
+        <h1 id="missionTitle" class="mission-title">Incident Title</h1>
+        <div id="missionLocation" class="mission-loc">KLH Aziznagar Campus</div>
+        <div class="bleed-strip">
+          <span class="bleed-label mono">BLEEDING:</span>
+          <span id="missionBleedPill" class="bleed-pill bleed-none mono">NONE</span>
+          <span id="missionPeoplePill" class="people-pill mono">1 AFFECTED</span>
+        </div>
+      </section>
+
+      <!-- 2. Suggested KLH Road Route Map -->
+      <section class="card route-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">SUGGESTED KLH ROAD ROUTE</div>
+            <h2 id="routeCorridor" class="section-title">Gandipet Lake Rd -&gt; Aziznagar Link Rd</h2>
+          </div>
+          <button id="btnToggleMap" type="button" class="btn-map-toggle mono">OSM Tiles</button>
+        </div>
+
+        <div class="route-metrics">
+          <div class="metric-box">
+            <div class="metric-label mono">DISTANCE</div>
+            <div id="routeDistance" class="metric-value mono">4.7 km</div>
+          </div>
+          <div class="metric-box metric-box-eta">
+            <div class="metric-label mono">ESTIMATED ETA</div>
+            <div id="routeEta" class="metric-value mono">8 min</div>
+            <div class="metric-sim mono">SIMULATED TRAFFIC</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label mono">PROGRESS</div>
+            <div id="routeProgressVal" class="metric-value mono">0%</div>
+          </div>
+        </div>
+
+        <div class="map-frame">
+          <div id="svgMapWrap" class="svg-map-wrap"></div>
+          <div id="leafletMapWrap" class="leaflet-map-wrap is-hidden"></div>
+          <div id="mapNotice" class="map-notice is-hidden"></div>
+        </div>
+
+        <div class="progress-track" aria-label="Route progress">
+          <div id="routeProgressFill" class="progress-fill" style="width: 0%;"></div>
+        </div>
+
+        <div class="route-actions">
+          <button id="btnSimStep" type="button" class="btn-sim-step">
+            Sim Drive Step (+25%)
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. Giant Thumb-Friendly Status Action Buttons -->
+      <section class="card actions-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">UNIT STATUS UPDATES</div>
+            <h2 class="section-title">Field Progression</h2>
+          </div>
+          <span id="actionHint" class="mono action-hint">Tap to report</span>
+        </div>
+
+        <div class="status-btn-grid">
+          <button id="btnAccept" type="button" class="status-action-btn btn-accept" data-status="accepted">
+            <span class="btn-step-num mono">1</span>
+            <span class="btn-step-text">Accept Dispatch</span>
+          </button>
+          <button id="btnEnRoute" type="button" class="status-action-btn btn-enroute" data-status="en_route">
+            <span class="btn-step-num mono">2</span>
+            <span class="btn-step-text">En Route</span>
+          </button>
+          <button id="btnOnSite" type="button" class="status-action-btn btn-onsite" data-status="on_site">
+            <span class="btn-step-num mono">3</span>
+            <span class="btn-step-text">On Site</span>
+          </button>
+          <button id="btnResolved" type="button" class="status-action-btn btn-resolved" data-status="resolved">
+            <span class="btn-step-num mono">4</span>
+            <span class="btn-step-text">Mark Resolved (Free Unit &amp; -1 Kit)</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 4. Scene Clinical Summary -->
+      <section class="card clinical-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">SCENE CLINICAL SUMMARY</div>
+            <h2 class="section-title">Triage, First-Aid &amp; Agencies</h2>
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-label mono">PRIORITY BREAKDOWN</div>
+          <ul id="priorityReasonsList" class="reason-list"></ul>
+        </div>
+
+        <div id="firstAidBlock" class="sub-block first-aid-box is-hidden">
+          <div class="fa-head">
+            <span class="sub-label mono">ACTIVE NHS / ST JOHN CARD</span>
+            <span id="faBadge" class="fa-badge mono"></span>
+          </div>
+          <div id="faTitle" class="fa-title"></div>
+          <div id="faWarning" class="fa-warning"></div>
+          <ol id="faSteps" class="fa-steps"></ol>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-label mono">STEPS ALREADY TAKEN BY REPORTER</div>
+          <ul id="stepsTakenList" class="steps-taken-list"></ul>
+        </div>
+
+        <div id="observationsBlock" class="sub-block is-hidden">
+          <div class="sub-label mono">LATEST SCENE OBSERVATIONS</div>
+          <ul id="observationsList" class="obs-list"></ul>
+        </div>
+
+        <div class="sub-block">
+          <div class="agency-head">
+            <span class="sub-label mono">AGENCY COORDINATION</span>
+            <span class="badge-sim">Simulated</span>
+          </div>
+          <div id="agencyChips" class="agency-row"></div>
+        </div>
+      </section>
+
+      <!-- 5. Operator Messages Panel -->
+      <section class="card messages-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow mono">COMMAND BOARD LINK</div>
+            <h2 class="section-title">Operator Messages</h2>
+          </div>
+          <span id="msgCountBadge" class="count-badge mono">0 MSG</span>
+        </div>
+
+        <div id="messagesList" class="messages-list">
+          <div class="empty-note">No messages yet for this mission.</div>
+        </div>
+
+        <div class="quick-reply-label mono">1-TAP QUICK REPLIES</div>
+        <div class="quick-replies">
+          <button type="button" class="btn-quick-reply" data-reply="Copy — en route">Copy — en route</button>
+          <button type="button" class="btn-quick-reply" data-reply="At KLH Gate">At KLH Gate</button>
+          <button type="button" class="btn-quick-reply" data-reply="Need backup unit">Need backup unit</button>
+        </div>
+
+        <form id="customReplyForm" class="custom-reply-form">
+          <label class="sr-only" for="customReplyInput">Send note to Command Board</label>
+          <input id="customReplyInput" type="text" class="reply-input" maxlength="200" placeholder="Short radio note to Command..." autocomplete="off" />
+          <button type="submit" class="btn-reply-send mono">SEND</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+
+  <script src="/shared/core.js"></script>
+  <script src="/shared/routes-cache.js"></script>
+  <script src="/js/sync.js"></script>
+  <script src="/js/responder.js"></script>
+</body>
+</html>

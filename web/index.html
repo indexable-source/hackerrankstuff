@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ResQLink — KLH Hyderabad Command Dashboard</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icons/icon-responder-192.png" />
+
+  <!-- Tactical Civic Typography (gracefully falls back to system fonts offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet 1.9.4 (built-in SVG KLH tactical map automatically takes over if offline) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/dashboard.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP COMMAND BAR -->
+    <header class="cmd-bar" role="banner">
+      <div class="cmd-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="26" height="26" fill="none">
+            <rect x="1.5" y="1.5" width="25" height="25" rx="6" fill="#14171a"/>
+            <path d="M12 7h4v5h5v4h-5v5h-4v-5H7v-4h5V7z" fill="#f3f1eb"/>
+            <circle cx="21.5" cy="6.5" r="3" fill="#c81e1e"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1 class="brand-name">ResQLink</h1>
+            <span id="drillBadge" class="badge-drill">DRILL</span>
+          </div>
+          <div class="brand-sector">KLH Hyderabad — Aziznagar Sector</div>
+        </div>
+      </div>
+
+      <div class="cmd-telemetry" aria-label="Live system telemetry">
+        <div id="connPill" class="conn-pill conn-reconnecting" title="Real-time WebSocket / Polling link">
+          <span class="conn-dot" aria-hidden="true"></span>
+          <span id="connLabel" class="mono">CONNECTING</span>
+        </div>
+        <div class="clients-pill mono" title="Connected live roles">
+          <span class="client-stat"><span>Command</span> <strong id="countCmd">1</strong></span>
+          <span class="client-sep" aria-hidden="true">·</span>
+          <span class="client-stat"><span>Reporter</span> <strong id="countRep">0</strong></span>
+          <span class="client-sep" aria-hidden="true">·</span>
+          <span class="client-stat"><span>Responder</span> <strong id="countRsp">0</strong></span>
+        </div>
+      </div>
+
+      <div class="cmd-controls">
+        <div class="preset-group" id="presetSwitcher" role="group" aria-label="Scenario preset">
+          <button type="button" class="preset-btn is-active" data-preset="medical">Medical</button>
+          <button type="button" class="preset-btn" data-preset="flood">Flood</button>
+          <button type="button" class="preset-btn" data-preset="campus">Campus</button>
+        </div>
+
+        <button type="button" id="rehearsalBtn" class="cmd-btn" aria-pressed="false" title="Toggle Rehearsal Mode">
+          <span class="btn-dot" aria-hidden="true"></span>
+          <span>Rehearsal</span>
+        </button>
+
+        <button type="button" id="soundBtn" class="cmd-btn cmd-btn-icon" aria-pressed="false" title="Toggle Escalation Audio Chime">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8v4h4l5 4V4L7 8H3z"/>
+            <path class="sound-wave" d="M15 7.5a3.5 3.5 0 0 1 0 5"/>
+          </svg>
+          <span id="soundLabel">Sound Off</span>
+        </button>
+
+        <button type="button" id="qrOpenBtn" class="cmd-btn cmd-btn-primary">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M2 2h6v6H2V2zm2 2v2h2V4H4zm8-2h6v6h-6V2zm2 2v2h2V4h-2zM2 12h6v6H2v-6zm2 2v2h2v-2H4zm8-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v4h-2v-4zm-4 4h2v2h-2v-2zm4 0h2v2h-2v-2z"/>
+          </svg>
+          <span>Judge QR</span>
+        </button>
+
+        <button type="button" id="resetBtn" class="cmd-btn cmd-btn-danger" title="Reset demo to active preset">
+          Reset Demo
+        </button>
+      </div>
+    </header>
+
+    <!-- THREE-COLUMN COMMAND GRID -->
+    <main class="cmd-grid" id="cmdGrid">
+      <!-- LEFT PANEL: LIVE PRIORITY QUEUE -->
+      <aside class="panel panel-queue" aria-label="Live Priority Queue">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Live Priority Queue</h2>
+            <span id="queueCount" class="count-pill mono">0</span>
+          </div>
+          <button type="button" id="manualToggleBtn" class="btn-mini" aria-expanded="false" aria-controls="manualFormWrap">
+            + Manual Report
+          </button>
+        </div>
+
+        <!-- Compact 2-click Manual Report Form -->
+        <div id="manualFormWrap" class="manual-drawer" hidden>
+          <form id="manualForm" class="manual-form">
+            <div class="manual-presets">
+              <span class="field-label">Quick KLH Pin</span>
+              <div class="quick-pin-row">
+                <button type="button" class="pin-chip is-selected" data-loc="KLH Main Academic Block" data-lat="17.3482" data-lng="78.3398">KLH Main</button>
+                <button type="button" class="pin-chip" data-loc="KLH Sports Complex" data-lat="17.3468" data-lng="78.3422">Sports</button>
+                <button type="button" class="pin-chip" data-loc="KLH Gate 1, Aziznagar" data-lat="17.3496" data-lng="78.3435">Gate 1</button>
+                <button type="button" class="pin-chip" data-loc="TSPA / Appa Junction" data-lat="17.3605" data-lng="78.3818">TSPA</button>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label class="field-label" for="mTitle">Incident Summary</label>
+              <input id="mTitle" name="title" type="text" required placeholder="e.g. Deep glass cut — KLH Lab 3" value="Lab Glass Cut — KLH Engineering Block" />
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label class="field-label" for="mType">Category</label>
+                <select id="mType" name="type">
+                  <option value="trauma">Trauma / Injury</option>
+                  <option value="medical">Medical</option>
+                  <option value="flood">Flood / Rescue</option>
+                  <option value="supplies">Supplies</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="field-label" for="mSeverity">Severity</label>
+                <select id="mSeverity" name="severity">
+                  <option value="critical">Critical</option>
+                  <option value="high" selected>High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label class="field-label" for="mBleeding">Bleeding State</label>
+                <select id="mBleeding" name="bleedingState">
+                  <option value="none">None</option>
+                  <option value="controlled">Controlled</option>
+                  <option value="flowing" selected>Flowing (Active)</option>
+                  <option value="soaking">Soaking Through</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="field-label" for="mPeople">People</label>
+                <input id="mPeople" name="peopleAffected" type="number" min="1" max="50" value="1" />
+              </div>
+            </div>
+
+            <input id="mLocation" name="locationName" type="hidden" value="KLH Main Academic Block" />
+            <input id="mLat" name="lat" type="hidden" value="17.3482" />
+            <input id="mLng" name="lng" type="hidden" value="78.3398" />
+
+            <div class="manual-actions">
+              <button type="button" id="manualCancelBtn" class="btn-mini">Cancel</button>
+              <button type="submit" class="btn-mini btn-mini-primary">Log Incident</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="incidentList" class="queue-list" role="listbox" aria-label="Prioritized incidents"></div>
+      </aside>
+
+      <!-- CENTER STAGE: KLH HYDERABAD COVERAGE & DISPATCH MAP -->
+      <section class="panel panel-map" aria-label="KLH Hyderabad Coverage and Dispatch Map">
+        <div class="map-hud-top">
+          <div class="map-legend">
+            <span class="legend-item"><i class="dot-zone dot-covered"></i>Covered &le;7.5m</span>
+            <span class="legend-item"><i class="dot-zone dot-degraded"></i>Degraded 7.5–10.5m</span>
+            <span class="legend-item"><i class="dot-zone dot-uncovered"></i>Uncovered &gt;10.5m</span>
+          </div>
+          <div class="map-hud-right">
+            <span id="sectorHealthPill" class="sector-pill mono">5/5 ZONES COVERED</span>
+            <span id="simRouteChip" class="badge-sim" hidden>SIMULATED ROUTE</span>
+            <button type="button" id="mapModeBtn" class="btn-mini" title="Switch between Leaflet Tiles and Built-in Tactical SVG Map">Vector Map</button>
+            <button type="button" id="fitMapBtn" class="btn-mini" title="Re-center on all 5 KLH Hyderabad zones">Fit Sector</button>
+          </div>
+        </div>
+
+        <div class="map-stage">
+          <div id="leafletMap" class="map-canvas" aria-label="Interactive KLH Hyderabad map"></div>
+          <div id="svgFallbackMap" class="map-canvas map-svg-canvas" hidden aria-label="Tactical KLH Hyderabad vector map"></div>
+
+          <!-- Floating Coverage Impact Preview Callout (active on unit card hover/focus) -->
+          <div id="mapPreviewCallout" class="map-preview-callout" hidden aria-live="polite"></div>
+
+          <!-- Floating Simulation Drive Bar (active when a unit is assigned/en-route) -->
+          <div id="mapSimBar" class="map-sim-bar" hidden>
+            <div class="sim-bar-meta">
+              <div class="sim-bar-top">
+                <strong id="simUnitLabel" class="mono">AMB-02</strong>
+                <span id="simStatusChip" class="status-chip">EN ROUTE</span>
+                <span id="simEtaLabel" class="mono sim-eta">ETA 6.2m</span>
+              </div>
+              <div class="sim-progress-track">
+                <div id="simProgressFill" class="sim-progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="sim-bar-actions">
+              <button type="button" id="mapFastForwardBtn" class="btn-sim-primary">Fast-Forward Drive (Sim)</button>
+              <button type="button" id="mapAutoDriveBtn" class="btn-sim-secondary" aria-pressed="false">Auto-Drive</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL: SELECTED INCIDENT INSPECTOR -->
+      <aside class="panel panel-inspector" aria-label="Selected Incident Inspector">
+        <div id="inspectorEmpty" class="inspector-empty" hidden>
+          <p>Select an incident from the Live Priority Queue to inspect coverage tradeoffs and live scene data.</p>
+        </div>
+
+        <div id="inspectorContent" class="inspector-scroll">
+          <!-- High-Impact Escalation Banner -->
+          <div id="escalationBanner" class="escalation-banner" hidden role="alert">
+            <div class="escalation-icon" aria-hidden="true">!</div>
+            <div class="escalation-copy">
+              <div id="escalationTitle" class="escalation-title">CRITICAL ESCALATION</div>
+              <div id="escalationSub" class="escalation-sub">Active bleeding escalated from scene.</div>
+            </div>
+          </div>
+
+          <!-- Incident Identity & Explainable Priority -->
+          <section id="inspectorHeader" class="insp-card insp-header-card"></section>
+
+          <!-- Headline Differentiator: "What does this dispatch cost us?" -->
+          <section class="insp-card">
+            <div class="card-section-head">
+              <div>
+                <h3 class="card-title">What Does This Dispatch Cost Us?</h3>
+                <p id="dispatchSubhead" class="card-subtitle">Hover a unit to preview 5-zone KLH coverage before dispatching.</p>
+              </div>
+              <button type="button" id="reassignToggleBtn" class="btn-mini" hidden>Reassign</button>
+            </div>
+            <div id="dispatchBody"></div>
+          </section>
+
+          <!-- Live Scene Feed & Vetted First-Aid Card -->
+          <section class="insp-card">
+            <div class="card-section-head">
+              <h3 class="card-title">Live Scene Feed &amp; First-Aid</h3>
+              <span id="liveFeedTag" class="feed-tag mono">STANDBY • DRILL</span>
+            </div>
+
+            <div class="live-cam-frame">
+              <img id="liveCamImg" class="live-cam-img" alt="Live 1fps scene feed from Reporter phone" hidden />
+              <div id="liveCamEmpty" class="live-cam-empty">
+                <div class="cam-empty-icon" aria-hidden="true">CAM</div>
+                <div class="cam-empty-text">No live Reporter camera frame yet. Scan <strong>Judge QR</strong> on a phone to stream 1fps scene frames.</div>
+              </div>
+              <div id="liveCamOverlay" class="live-cam-overlay mono" hidden>
+                <span>LIVE 1FPS · AI UNCONFIRMED · DRILL</span>
+                <span id="liveCamStamp">Just now</span>
+              </div>
+            </div>
+
+            <div id="firstAidBox" class="first-aid-box"></div>
+            <div id="observationsBox" class="observations-box"></div>
+          </section>
+
+          <!-- Simulated External Agency Coordination -->
+          <section class="insp-card">
+            <div class="card-section-head">
+              <h3 class="card-title">Agency Coordination</h3>
+              <span class="badge-sim">SIMULATED</span>
+            </div>
+            <p class="card-subtitle">Click a chip to cycle: Not Notified &rarr; Informed &rarr; En Route.</p>
+            <div id="agencyChips" class="agency-grid"></div>
+          </section>
+
+          <!-- Operator -> Responder Direct Message -->
+          <section class="insp-card">
+            <div class="card-section-head">
+              <h3 class="card-title">Operator &rarr; Responder Direct</h3>
+              <span id="msgTargetBadge" class="mono msg-target">UNASSIGNED</span>
+            </div>
+            <div id="messagesList" class="messages-list"></div>
+            <div class="msg-presets" id="msgPresets">
+              <button type="button" class="msg-chip" data-msg="Proceed with lights — active bleeding">Proceed with lights — active bleeding</button>
+              <button type="button" class="msg-chip" data-msg="Enter via KLH Gate 1">Enter via KLH Gate 1</button>
+              <button type="button" class="msg-chip" data-msg="Bring extra trauma dressing">Bring extra trauma dressing</button>
+            </div>
+            <form id="msgForm" class="msg-form">
+              <input id="msgInput" type="text" placeholder="Message assigned unit or scene..." autocomplete="off" />
+              <button type="submit" class="btn-mini btn-mini-primary">Send</button>
+            </form>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM STRIP: AUDIT TIMELINE & REWIND SLIDER -->
+    <footer class="audit-bar" id="auditBar" role="contentinfo" aria-label="Audit Timeline and Rewind">
+      <div class="audit-left">
+        <span class="audit-label">AUDIT TIMELINE</span>
+        <span id="auditModeBadge" class="audit-badge audit-badge-live mono">LIVE</span>
+        <button type="button" id="returnLiveBtn" class="btn-return-live" hidden>Return to Live</button>
+      </div>
+
+      <div class="audit-scrubber">
+        <button type="button" id="auditPlayBtn" class="btn-mini mono" title="Replay audit timeline events">Play</button>
+        <input id="auditSlider" type="range" min="1" max="1" value="1" aria-label="Audit timeline rewind slider" />
+        <span id="auditCounter" class="mono audit-counter">1 / 1</span>
+      </div>
+
+      <div id="auditEventView" class="audit-event-view">
+        <span class="audit-time mono">--:--:--</span>
+        <span class="audit-actor mono">System</span>
+        <span class="audit-summary">Waiting for control room state...</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- JUDGE QR & QUICK ACCESS MODAL -->
+  <div id="qrModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-card modal-qr">
+      <div class="modal-head">
+        <div>
+          <h2 id="qrModalTitle" class="modal-title">Judge QR &amp; Mobile Demo Access</h2>
+          <p class="modal-sub">Scan with any phone camera to join this live KLH Hyderabad drill session.</p>
+        </div>
+        <button type="button" id="qrCloseBtn" class="modal-close" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="qr-tabs" role="tablist">
+        <button type="button" class="qr-tab is-active" data-qr-path="/reporter" role="tab" aria-selected="true">Reporter Phone (/reporter)</button>
+        <button type="button" class="qr-tab" data-qr-path="/responder" role="tab" aria-selected="false">Responder Phone (/responder)</button>
+      </div>
+
+      <div class="qr-stage">
+        <div id="qrSvgWrap" class="qr-svg-wrap" aria-label="Scannable QR Code"></div>
+        <div class="qr-url-row">
+          <code id="qrUrlText" class="mono qr-url-code"></code>
+          <button type="button" id="qrCopyBtn" class="btn-mini btn-mini-primary">Copy Link</button>
+        </div>
+      </div>
+
+      <div class="qr-links-grid">
+        <a class="qr-link-card" href="/reporter" target="_blank" rel="noopener">
+          <div class="qr-link-top">
+            <strong>Web Reporter</strong>
+            <span class="mono qr-route">/reporter</span>
+          </div>
+          <span class="qr-link-desc">Camera 1fps + Voice First-Aid HUD</span>
+        </a>
+        <a class="qr-link-card" href="/responder" target="_blank" rel="noopener">
+          <div class="qr-link-top">
+            <strong>Web Responder</strong>
+            <span class="mono qr-route">/responder</span>
+          </div>
+          <span class="qr-link-desc">Android 8.1+ Unit Dispatch View</span>
+        </a>
+        <a class="qr-link-card" href="/ResQLink-Reporter.apk" download>
+          <div class="qr-link-top">
+            <strong>Reporter APK</strong>
+            <span id="apkReporterVer" class="mono apk-ver">APK</span>
+          </div>
+          <span class="qr-link-desc">Android 13 Native Wrapper</span>
+        </a>
+        <a class="qr-link-card" href="/ResQLink-Responder.apk" download>
+          <div class="qr-link-top">
+            <strong>Responder APK</strong>
+            <span id="apkResponderVer" class="mono apk-ver">APK</span>
+          </div>
+          <span class="qr-link-desc">Android 8.1+ Native Wrapper</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESET PIN MODAL (only triggered if API responds 403) -->
+  <div id="pinModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">
+    <div class="modal-card modal-pin">
+      <div class="modal-head">
+        <div>
+          <h2 id="pinModalTitle" class="modal-title">Demo Reset PIN Required</h2>
+          <p class="modal-sub">This server requires an operator PIN to reset the active drill.</p>
+        </div>
+        <button type="button" id="pinCloseBtn" class="modal-close" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="pinForm" class="pin-form">
+        <label class="field-label" for="pinInput">Operator PIN</label>
+        <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" required placeholder="Enter PIN" />
+        <div id="pinError" class="pin-error" hidden></div>
+        <div class="manual-actions">
+          <button type="button" id="pinCancelBtn" class="btn-mini">Cancel</button>
+          <button type="submit" class="btn-mini btn-mini-primary">Confirm Reset</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/shared/core.js"></script>
+  <script src="/shared/routes-cache.js"></script>
+  <script src="/js/sync.js"></script>
+  <script src="/js/qr.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>

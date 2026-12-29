@@ -1,0 +1,131 @@
+/* ResQLink Design Tokens — High-Contrast Tactical Civic Command
+   Intentionally warm architectural stone light theme for projector legibility,
+   paired with dark viewfinder surface tokens for the Android 13 Reporter camera HUD.
+   Android 8.1 compatible: standard hex/rgba values, zero modern-only color functions. */
+
+:root {
+  --bg-canvas: #f3f1eb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eae6dd;
+  --bg-sunk: #e2ddd2;
+  --bg-dark: #111316;
+  --bg-dark-panel: #1a1e24;
+  --bg-dark-raised: #242a32;
+
+  --ink-primary: #14171a;
+  --ink-secondary: #474f59;
+  --ink-muted: #6c7480;
+  --ink-inverse: #f7f6f2;
+  --ink-inverse-muted: #b6bdc7;
+
+  --border-hairline: #d8d3c8;
+  --border-strong: #b9b2a4;
+  --border-dark: #2f3742;
+
+  /* Signal semantics — restrained, high-contrast, unmistakable */
+  --sig-critical: #c81e1e;
+  --sig-critical-bg: #fde8e8;
+  --sig-critical-border: #f2a9a9;
+
+  --sig-high: #b45309;
+  --sig-high-bg: #fef3c7;
+  --sig-high-border: #f3cc7a;
+
+  --sig-ok: #0f766e;
+  --sig-ok-bg: #d9f3ef;
+  --sig-ok-border: #8ad6cb;
+
+  --sig-dispatch: #1d4ed8;
+  --sig-dispatch-bg: #e0ebff;
+  --sig-dispatch-border: #9ec0fb;
+
+  --sig-drill: #7c2d12;
+  --sig-drill-bg: #ffedd5;
+
+  --font-display: 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  --shadow-subtle: 0 1px 2px rgba(20, 23, 26, 0.06);
+  --shadow-card: 0 4px 14px rgba(20, 23, 26, 0.08);
+  --shadow-float: 0 12px 32px rgba(20, 23, 26, 0.16);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge-drill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--sig-drill-bg);
+  color: var(--sig-drill);
+  border: 1px solid #f5b97a;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.badge-sev {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.badge-sev-critical { background: var(--sig-critical); color: #ffffff; }
+.badge-sev-high     { background: var(--sig-high-bg); color: var(--sig-high); border: 1px solid var(--sig-high-border); }
+.badge-sev-medium   { background: var(--sig-dispatch-bg); color: var(--sig-dispatch); border: 1px solid var(--sig-dispatch-border); }
+.badge-sev-low      { background: var(--bg-subtle); color: var(--ink-secondary); border: 1px solid var(--border-hairline); }
+
+.badge-sim {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

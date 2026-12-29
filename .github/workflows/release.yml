@@ -1,0 +1,126 @@
+name: Release
+
+# Builds and signs BOTH ResQLink Android APKs and publishes a GitHub Release.
+# Triggered by pushing a v* tag (e.g. v1.0.0) or running workflow_dispatch.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<package.json version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    name: Build & Publish Dual Android APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v$(node -p "require('./package.json').version")"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag: $TAG"
+      - run: npm ci
+      - run: npm test
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 zip
+      - name: Build and sign both APKs
+        env:
+          KEYSTORE: ${{ secrets.APK_KEYSTORE_B64 }}
+          PASS: ${{ secrets.APK_KEYSTORE_PASS }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://resqlink-demo.idkdontask.workers.dev' }}
+          VERSION_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          VERSION_NAME="${VERSION_NAME#v}"
+          export VERSION_NAME
+          if [ -n "$KEYSTORE" ] && [ -n "$PASS" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE" | base64 -d > android/signing.keystore
+            printf '%s' "$PASS" > android/signing.pass
+          else
+            echo "::warning::APK_KEYSTORE_B64 / APK_KEYSTORE_PASS secrets not set; build-all.sh will generate a signing key for this release."
+          fi
+          chmod +x android/build-all.sh
+          PATH="$PWD/node_modules/.bin:$PATH" ./android/build-all.sh
+          rm -f android/signing.keystore android/signing.pass
+      - name: Generate SHA-256 checksums
+        run: |
+          sha256sum ResQLink-Reporter.apk > ResQLink-Reporter.apk.sha256
+          sha256sum ResQLink-Responder.apk > ResQLink-Responder.apk.sha256
+          cat ResQLink-Reporter.apk.sha256 ResQLink-Responder.apk.sha256
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://resqlink-demo.idkdontask.workers.dev' }}
+        run: |
+          {
+            printf '## ResQLink %s — Dual Android APKs\n\n' "$TAG_NAME"
+            cat <<'EOF'
+          ### 1. Android 13 Reporter Phone (`ResQLink-Reporter.apk`)
+          - Package: `io.resqlink.reporter` (minSdk 23, targetSdk 27)
+          - Front-camera + microphone + geolocation WebView for live scene triage and NHS/St John first-aid cards.
+          - Install `ResQLink-Reporter.apk`, open **ResQLink Reporter**, and allow Camera, Microphone, and Location when prompted.
+
+          ### 2. Android 8.1 Responder Phone (`ResQLink-Responder.apk`)
+          - Package: `io.resqlink.responder` (minSdk 21, targetSdk 27 — native Android 8.1)
+          - Lightweight field-unit UI with **zero camera/mic permissions**, instant SVG KLH road route map, loud escalation buzzer + TTS, and 1-tap dispatch status buttons.
+          - Install `ResQLink-Responder.apk`, allow "Install unknown apps" if asked, open **ResQLink Responder**, and select `AMB-01`, `AMB-02`, or `RES-03`.
+
+          ### Server URL
+          EOF
+            if [ -n "$SITE_URL" ]; then
+              printf 'Preconfigured with `%s`. ' "$SITE_URL"
+            fi
+            printf 'If offline or changing deployments, paste your Cloudflare Worker URL on the built-in setup screen and tap **Connect**.\n\n'
+            printf '### Checksums\n```\n'
+            cat ResQLink-Reporter.apk.sha256 ResQLink-Responder.apk.sha256
+            printf '```\n'
+          } > release-notes.md
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              ResQLink-Reporter.apk ResQLink-Responder.apk \
+              ResQLink-Reporter.apk.sha256 ResQLink-Responder.apk.sha256 \
+              --clobber
+            gh release edit "$TAG_NAME" --title "ResQLink ${TAG_NAME}" --notes-file release-notes.md
+          else
+            gh release create "$TAG_NAME" \
+              ResQLink-Reporter.apk ResQLink-Responder.apk \
+              ResQLink-Reporter.apk.sha256 ResQLink-Responder.apk.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "ResQLink ${TAG_NAME}" \
+              --notes-file release-notes.md
+          fi
+          rm -f release-notes.md
+      - name: Trigger CI on main to host released APKs on Worker site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref main

@@ -224,3 +224,19 @@ __marimo__/
 
 # Local agent instructions
 AGENTS.md
+
+# Node / Cloudflare / Android build outputs & separate-account secrets
+node_modules/
+worker/.wrangler/
+.wrangler/
+.env.cf.local
+.env.*.local
+android/build/
+android/signing.keystore
+android/signing.pass
+*.apk
+*.apk.idsig
+*.apk.sha256
+web/*.apk
+web/app.json
+

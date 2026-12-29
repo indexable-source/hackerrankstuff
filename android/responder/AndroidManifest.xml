@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built by android/build-all.sh with aapt2; versionCode and versionName come from build-all.sh. -->
+<!-- Android 8.1 Responder APK: ZERO camera, ZERO microphone, ZERO location permissions. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.resqlink.responder">
+  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="27" />
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+  <application
+      android:label="@string/app_name"
+      android:icon="@drawable/icon"
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+      android:allowBackup="false"
+      android:hardwareAccelerated="true"
+      android:usesCleartextTraffic="true">
+    <activity
+        android:name=".MainActivity"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:configChanges="orientation|keyboardHidden|screenSize"
+        android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
