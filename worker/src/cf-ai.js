@@ -66,7 +66,7 @@ function sanitizeToolCalls(rawCalls) {
 
     if (name === 'set_incident') {
       const clean = {
-        title: String(args.title || 'Live Emergency Report — KLH Hyderabad').slice(0, 110),
+        title: String(args.title || 'Emergency report').slice(0, 110),
         type: ALLOWED_TYPES.has(args.type) ? args.type : 'bleeding',
         severity: ALLOWED_SEVERITIES.has(args.severity) ? args.severity : 'high'
       };
@@ -168,12 +168,11 @@ function applyDeterministicGuardrails(transcript, visionNote, toolCalls, activeI
       toolCalls.push({
         name: 'set_incident',
         args: {
-          title: 'Severe Palm Laceration — KLH Engineering Block',
+          title: 'Bleeding injury',
           type: 'bleeding',
           severity: 'high',
           bleedingState: 'flowing',
           peopleAffected: 1,
-          locationName: 'KLH Engineering Block, Aziznagar',
           summary: transcript.slice(0, 160)
         }
       });
@@ -181,7 +180,7 @@ function applyDeterministicGuardrails(transcript, visionNote, toolCalls, activeI
     if (!hasTool('show_card')) {
       toolCalls.push({ name: 'show_card', args: { cardId: 'bleeding_pressure', reason: 'Active cut / bleeding reported' } });
     }
-    replyHint = 'Logged on the KLH Command Board. Check nothing is embedded, then apply firm direct pressure with a clean cloth.';
+    replyHint = 'Your report is sent. Check nothing is embedded, then apply firm direct pressure with a clean cloth.';
   }
 
   if (visionNote && !hasTool('add_observation')) {
@@ -299,14 +298,14 @@ export async function runEdgeTriage(env, body = {}) {
       llmModel: null,
       transcript: '',
       visionNote: '',
-      reply: 'No speech detected — try speaking closer to the mic or tap a Stage button below.',
+      reply: 'I did not hear anything. Please try again.',
       toolCalls: []
     };
   }
 
   const activeInc = body.activeIncident && typeof body.activeIncident === 'object' ? body.activeIncident : null;
   const sysPrompt = [
-    'You are the ResQLink emergency intake assistant for a simulated KLH Hyderabad first-aid DRILL.',
+    'You are the ResQLink emergency intake assistant. Never invent a location, name or number the caller did not give.',
     'STRICT SAFETY: Never invent medical treatment or diagnoses. Only extract structured intake tool calls and choose one vetted cardId from: bleeding_pressure, bleeding_soaking, bleeding_embedded, bleeding_slowing, shock_care.',
     'Respond with STRICT JSON ONLY (no markdown, no extra text):',
     '{"reply":"1 short calm sentence pointing to the vetted card","toolCalls":[{"name":"set_incident|add_observation|set_bleeding|escalate|show_card","args":{}}]}',
@@ -351,7 +350,7 @@ export async function runEdgeTriage(env, body = {}) {
   const reply =
     (parsed && typeof parsed.reply === 'string' && parsed.reply.trim().slice(0, 220)) ||
     replyHint ||
-    'Intake updated on the KLH Command Board. Follow the vetted first-aid card on screen.';
+    'Your report is updated. Follow the steps on screen.';
 
   return {
     ok: true,

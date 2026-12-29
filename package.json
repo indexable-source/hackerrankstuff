@@ -1,6 +1,6 @@
 {
   "name": "resqlink-demo",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "ResQLink — Emergency Resource Coordination Platform (KLH Hyderabad demo: Desktop Command, Android 13 Front-Cam Reporter, Android 8.1 Responder, Cloudflare Worker + Durable Object).",
   "engines": {

@@ -67,7 +67,7 @@ export default {
         return jsonApi({
           ok: true,
           service: 'resqlink-demo',
-          version: '0.0.2',
+          version: '0.0.3',
           geminiConfigured: Boolean(env && env.GEMINI_API_KEY && String(env.GEMINI_API_KEY).trim()),
           cfAiConfigured: Boolean(env && env.AI && typeof env.AI.run === 'function'),
           orsConfigured: Boolean(env && env.ORS_API_KEY && String(env.ORS_API_KEY).trim()),

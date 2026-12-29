@@ -1,7 +1,7 @@
-// ResQLink Gemini Live Multimodal Client + Rehearsal / Speech-Recognition Fallback (Android 13 & Web).
-// Connects directly to Gemini Live WebSocket using ephemeral tokens from POST /api/gemini/token
-// (ZERO API key in browser), streams 16kHz PCM mic audio + 1fps 320x240 JPEG frames, plays back
-// 24kHz PCM audio replies, handles toolCall.functionCalls, and enforces One Voice at a Time.
+// ResQLink voice client. Primary: Gemini Live WebSocket with a short-lived token from
+// POST /api/gemini/token (no API key in the browser), 16kHz PCM mic + 1fps JPEG frames up,
+// 24kHz PCM audio down, sequential tool calls. Backup: record a short clip and send it to
+// POST /api/ai/triage.
 (function (root) {
   'use strict';
 
@@ -74,28 +74,27 @@
   function create(options) {
     var opts = options || {};
     var siteName = opts.siteName || 'KLH Hyderabad';
-    var getFrameDataUrl = typeof opts.getFrameDataUrl === 'function' ? opts.getFrameDataUrl : function () { return null; };
-    var getActiveIncidentSummary = typeof opts.getActiveIncidentSummary === 'function' ? opts.getActiveIncidentSummary : function () { return null; };
-    var onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : function () {};
-    var onToolCall = typeof opts.onToolCall === 'function' ? opts.onToolCall : function () { return Promise.resolve({ ok: true }); };
-    var onVoiceFallbackPhrase = typeof opts.onVoiceFallbackPhrase === 'function' ? opts.onVoiceFallbackPhrase : function () {};
-    var onEdgeReply = typeof opts.onEdgeReply === 'function' ? opts.onEdgeReply : function () {};
+    var noop = function () {};
+    var getFrameDataUrl = opts.getFrameDataUrl || function () { return null; };
+    var getActiveIncidentSummary = opts.getActiveIncidentSummary || function () { return null; };
+    var onStateChange = opts.onStateChange || noop;
+    var onToolCall = opts.onToolCall || function () { return Promise.resolve({ ok: true }); };
+    var onReply = opts.onReply || noop;
 
-    var mode = 'idle'; // 'idle' | 'connecting' | 'live' | 'rehearsal'
-    var statusText = 'VOICE + CAM STANDBY';
-    var detail = '';
+    var mode = 'idle'; // 'idle' | 'connecting' | 'live' | 'backup'
     var transcript = '';
-    var micMuted = false;
-    var micPaused = false; // One Voice at a Time pause during card TTS
+    var detail = '';
+    var micPaused = false;
     var aiSpeaking = false;
     var setupReady = false;
     var stopRequested = false;
-    var edgeRecording = false;
-    var edgeBusy = false;
-    var edgeRecorder = null;
-    var edgeRecStream = null;
-    var edgeRecTimer = null;
-    var lastEdgeTranscriptAt = 0;
+    var generation = 0;
+
+    var recording = false;
+    var busy = false;
+    var recorder = null;
+    var recStream = null;
+    var recTimer = null;
 
     var ws = null;
     var micStream = null;
@@ -106,6 +105,7 @@
     var workletUrl = null;
     var frameTimer = null;
     var setupFallbackTimer = null;
+    var connectTimer = null;
 
     // 24kHz PCM playback queue
     var playCtx = null;
@@ -113,32 +113,30 @@
     var activeSources = [];
     var speakingResetTimer = null;
 
-    // Local Web Speech Recognition (zero-quota voice fallback in Rehearsal mode)
-    var speechRec = null;
-    var speechActive = false;
-    var lastPhraseTrigger = { action: '', at: 0 };
-
     function emitState() {
       try {
-        onStateChange({
-          mode: mode,
-          statusText: statusText,
-          detail: detail,
-          transcript: transcript,
-          micMuted: micMuted,
-          micPaused: micPaused,
-          aiSpeaking: aiSpeaking,
-          edgeRecording: edgeRecording,
-          edgeBusy: edgeBusy
-        });
+        onStateChange({ mode: mode, transcript: transcript, detail: detail, recording: recording, busy: busy });
       } catch (_) {}
     }
 
-    function setState(nextMode, nextStatus, nextDetail) {
+    function setState(nextMode, nextDetail) {
       mode = nextMode;
-      statusText = nextStatus || statusText;
-      if (typeof nextDetail === 'string') detail = nextDetail;
+      detail = nextDetail || '';
       emitState();
+    }
+
+    function goLive() {
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+      setState('live', 'Listening. Speak now.');
+      sendCameraFrame();
+      if (frameTimer) clearInterval(frameTimer);
+      frameTimer = setInterval(sendCameraFrame, FRAME_INTERVAL_MS);
+    }
+
+    function enterBackup() {
+      teardownWsOnly();
+      transcript = '';
+      setState('backup', 'Tap to talk, then tap again to send.');
     }
 
     function stopPlayback() {
@@ -177,7 +175,7 @@
     }
 
     function enqueuePcmAudio(base64Data, mimeType) {
-      if (micPaused) return; // One Voice at a Time: don't talk over vetted first-aid card speech
+      if (micPaused) return; // One Voice at a Time: don't talk over first-aid speech
       var ctx = ensurePlayContext();
       if (!ctx) return;
 
@@ -238,7 +236,7 @@
     }
 
     function sendAudioChunk(int16Arr) {
-      if (!setupReady || micMuted || micPaused) return;
+      if (!setupReady || micPaused) return;
       if (!ws || ws.readyState !== 1) return;
       if (ws.bufferedAmount > 256 * 1024) return;
       if (!int16Arr || !int16Arr.length) return;
@@ -335,7 +333,7 @@
       function attachScriptProcessor() {
         var proc = captureCtx.createScriptProcessor(4096, 1, 1);
         proc.onaudioprocess = function (ev) {
-          if (!setupReady || micMuted || micPaused) return;
+          if (!setupReady || micPaused) return;
           var input = ev.inputBuffer.getChannelData(0);
           var pcm16 = downsampleFloat32ToInt16(input, actualRate, INPUT_SAMPLE_RATE);
           sendAudioChunk(pcm16);
@@ -370,7 +368,7 @@
             if (!captureCtx || stopRequested) return;
             var node = new AudioWorkletNode(captureCtx, 'resq-mic-processor');
             node.port.onmessage = function (ev) {
-              if (!setupReady || micMuted || micPaused) return;
+              if (!setupReady || micPaused) return;
               var floatData = ev.data;
               if (floatData && floatData.length) {
                 var pcm16 = downsampleFloat32ToInt16(floatData, actualRate, INPUT_SAMPLE_RATE);
@@ -440,10 +438,7 @@
         if (!setupReady) {
           setupReady = true;
           if (setupFallbackTimer) { clearTimeout(setupFallbackTimer); setupFallbackTimer = null; }
-          setState('live', 'GEMINI LIVE — VOICE + CAM', 'Streaming mic + 1fps viewfinder');
-          sendCameraFrame();
-          if (frameTimer) clearInterval(frameTimer);
-          frameTimer = setInterval(sendCameraFrame, FRAME_INTERVAL_MS);
+          goLive();
         }
       }
 
@@ -482,10 +477,7 @@
       }
 
       if (msg.goAway) {
-        var timeLeft = msg.goAway.timeLeft || '';
-        detail = 'Gemini Live session ending' + (timeLeft ? ' (' + timeLeft + ')' : '') + ' — switching cleanly to 1-tap controls.';
-        teardownWsOnly();
-        enterRehearsalMode(detail);
+        enterBackup();
       }
     }
 
@@ -518,6 +510,7 @@
 
     function teardownWsOnly() {
       setupReady = false;
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
       stopMicCapture();
       stopPlayback();
       if (ws) {
@@ -532,303 +525,142 @@
       }
     }
 
-    // Local Web Speech Recognition for Rehearsal Mode (zero-quota voice fallback)
-    function matchFallbackPhrase(text) {
-      var clean = String(text || '').toLowerCase();
-      if (/(still\s+bleeding|soaking\s+through|soaked\s+through|bleeding\s+through|won'?t\s+stop|getting\s+worse|escalat)/i.test(clean)) {
-        return 'soaking';
-      }
-      if (/(embedded|glass\s+in|metal\s+in|stuck\s+in|something\s+in\s+the\s+cut)/i.test(clean)) {
-        return 'embedded';
-      }
-      if (/(slowing|bleeding\s+slow|less\s+blood|stopping|calming\s+down)/i.test(clean)) {
-        return 'slowing';
-      }
-      if (/(dizzy|faint|pale|shock|cold\s+sweat)/i.test(clean)) {
-        return 'shock';
-      }
-      if (/(cut\s+(his|her|my|the)?\s*(hand|palm)|palm\s+cut|hand\s+cut|cut\s+myself|bleeding\s+badly|severe\s+cut)/i.test(clean)) {
-        return 'report_cut';
-      }
-      return null;
-    }
-
-    function stopSpeechFallback() {
-      speechActive = false;
-      if (speechRec) {
-        try {
-          speechRec.onresult = null;
-          speechRec.onerror = null;
-          speechRec.onend = null;
-          speechRec.stop();
-        } catch (_) {}
-        speechRec = null;
+    function stopTracks(stream) {
+      if (!stream) return;
+      var tracks = stream.getTracks();
+      for (var i = 0; i < tracks.length; i++) {
+        try { tracks[i].stop(); } catch (_) {}
       }
     }
 
-    function startSpeechFallback() {
-      var SpeechRecognition = root.SpeechRecognition || root.webkitSpeechRecognition;
-      if (!SpeechRecognition || micMuted || micPaused || speechActive) return;
-      try {
-        var rec = new SpeechRecognition();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = 'en-IN';
-        rec.onresult = function (ev) {
-          if (micMuted || micPaused) return;
-          var latest = '';
-          for (var i = ev.resultIndex; i < ev.results.length; i++) {
-            latest += ev.results[i][0].transcript + ' ';
-          }
-          latest = latest.trim();
-          if (!latest) return;
-          transcript = 'Voice: "' + latest + '"';
-          emitState();
-
-          var action = matchFallbackPhrase(latest);
-          var now = Date.now();
-          if (action && (lastPhraseTrigger.action !== action || now - lastPhraseTrigger.at > 4500)) {
-            lastPhraseTrigger = { action: action, at: now };
-            try { onVoiceFallbackPhrase(latest, action); } catch (_) {}
-          } else {
-            // Also route final complete sentences through Cloudflare Edge AI when available
-            var isFinal = ev.results && ev.results[ev.results.length - 1] && ev.results[ev.results.length - 1].isFinal;
-            if (isFinal && latest.length >= 8 && !edgeBusy && now - lastEdgeTranscriptAt > 3500) {
-              lastEdgeTranscriptAt = now;
-              runEdgeTriage({ transcript: latest, analyzeImage: true });
-            }
-          }
-        };
-        rec.onerror = function (ev) {
-          if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
-            stopSpeechFallback();
-          }
-        };
-        rec.onend = function () {
-          speechActive = false;
-          // Auto-restart while in rehearsal mode and not paused/muted
-          if (mode === 'rehearsal' && !stopRequested && !micMuted && !micPaused) {
-            setTimeout(function () {
-              if (mode === 'rehearsal' && !stopRequested && !micMuted && !micPaused) {
-                startSpeechFallback();
-              }
-            }, 600);
-          }
-        };
-        speechRec = rec;
-        speechActive = true;
-        rec.start();
-      } catch (_) {
-        speechActive = false;
-      }
-    }
-
-    function enterRehearsalMode(reason) {
-      teardownWsOnly();
-      stopSpeechFallback();
-      transcript = '';
-      var hasLocalVoice = Boolean(root.SpeechRecognition || root.webkitSpeechRecognition);
-      var msg = reason || (hasLocalVoice
-        ? 'Cloudflare Edge AI + local voice + 1-tap controls ready.'
-        : 'Tap "Speak (Edge AI)" for Whisper + Vision triage, or use 1-tap buttons.');
-      setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', msg);
-      if (hasLocalVoice && !micMuted && !micPaused) {
-        startSpeechFallback();
-      }
-    }
-
-    function executeEdgeResult(resp) {
-      if (!resp || !resp.ok) return resp;
-      if (resp.transcript) {
-        transcript = 'Heard: "' + resp.transcript + '"';
-      }
-      if (resp.visionNote) {
-        detail = 'Vision: ' + resp.visionNote;
-      }
-      emitState();
-
-      var calls = Array.isArray(resp.toolCalls) ? resp.toolCalls : [];
-      var chain = Promise.resolve();
-      for (var i = 0; i < calls.length; i++) {
-        (function (c) {
-          chain = chain.then(function () {
-            if (!c || !c.name) return null;
-            return Promise.resolve(onToolCall(c.name, c.args || {})).catch(function () { return null; });
-          });
-        })(calls[i]);
-      }
-
-      return chain.then(function () {
-        if (resp.reply) {
-          transcript = 'Edge AI: ' + resp.reply;
-          emitState();
-          // Only read generic reply if a show_card tool didn't already trigger the vetted card TTS
-          var showedCard = calls.some(function (c) { return c && c.name === 'show_card'; });
-          if (!showedCard) {
-            try { onEdgeReply(resp.reply); } catch (_) {}
-          }
-        }
-        return resp;
-      });
-    }
-
-    function runEdgeTriage(payload) {
-      if (!root.ResQSync || typeof root.ResQSync.aiTriage !== 'function') {
-        return Promise.resolve({ ok: false });
-      }
-      edgeBusy = true;
-      setState(mode === 'idle' ? 'rehearsal' : mode, 'EDGE AI ANALYZING...', 'Running Cloudflare Whisper + Vision triage');
+    function sendClip(audioDataUrl, gen) {
+      busy = true;
+      setState('backup', 'Working...');
       var frame = null;
-      if (payload.analyzeImage !== false) {
-        try { frame = getFrameDataUrl(320, 240, 0.50); } catch (_) { frame = null; }
-      }
-      var reqBody = {
-        transcript: payload.transcript || '',
-        audioBase64: payload.audioBase64 || '',
+      try { frame = getFrameDataUrl(320, 240, 0.50); } catch (_) {}
+      return root.ResQSync.aiTriage({
+        transcript: '',
+        audioBase64: audioDataUrl,
         imageDataUrl: frame || '',
         analyzeImage: Boolean(frame),
         activeIncident: getActiveIncidentSummary()
-      };
-      return root.ResQSync.aiTriage(reqBody)
-        .then(function (resp) {
-          edgeBusy = false;
-          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', resp && resp.visionNote ? ('Vision: ' + resp.visionNote) : 'Cloudflare Edge AI ready');
-          return executeEdgeResult(resp);
-        })
-        .catch(function (err) {
-          edgeBusy = false;
-          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'Edge AI fallback (' + (err && err.message ? err.message : 'offline') + ')');
-          return { ok: false };
+      }).then(function (resp) {
+        if (gen !== generation) return;
+        if (!resp || !resp.ok) throw new Error('triage failed');
+        if (resp.transcript) transcript = 'You: ' + resp.transcript;
+        emitState();
+        var calls = Array.isArray(resp.toolCalls) ? resp.toolCalls : [];
+        var chain = Promise.resolve();
+        calls.forEach(function (c) {
+          chain = chain.then(function () {
+            if (!c || !c.name) return null;
+            return onToolCall(c.name, c.args || {});
+          });
         });
-    }
-
-    function stopEdgeRecording() {
-      if (edgeRecTimer) { clearTimeout(edgeRecTimer); edgeRecTimer = null; }
-      if (edgeRecorder && edgeRecorder.state === 'recording') {
-        try { edgeRecorder.stop(); } catch (_) {}
-      }
-      edgeRecording = false;
-      emitState();
-    }
-
-    function toggleEdgeVoiceClip() {
-      if (edgeBusy) return Promise.resolve({ busy: true });
-      if (edgeRecording) {
-        stopEdgeRecording();
-        return Promise.resolve({ stopped: true });
-      }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-        // Fallback: run instant front-cam vision triage without audio clip
-        return runEdgeTriage({ transcript: '', analyzeImage: true });
-      }
-      stopSpeechFallback();
-      return navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-        .then(function (stream) {
-          edgeRecStream = stream;
-          var chunks = [];
-          var mimeType = '';
-          if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-            mimeType = 'audio/webm;codecs=opus';
-          } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) {
-            mimeType = 'audio/webm';
+        return chain.then(function () {
+          busy = false;
+          if (resp.reply) {
+            transcript = resp.reply;
+            onReply(resp.reply);
           }
-          edgeRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
-          edgeRecording = true;
-          setState('rehearsal', 'LISTENING (EDGE AI)...', 'Speak now — tap again when done (max 5s)');
-
-          edgeRecorder.ondataavailable = function (ev) {
-            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-          };
-          edgeRecorder.onstop = function () {
-            if (edgeRecTimer) { clearTimeout(edgeRecTimer); edgeRecTimer = null; }
-            edgeRecording = false;
-            if (edgeRecStream) {
-              var tr = edgeRecStream.getTracks();
-              for (var i = 0; i < tr.length; i++) tr[i].stop();
-              edgeRecStream = null;
-            }
-            if (!chunks.length) {
-              setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'No audio captured — try again');
-              return;
-            }
-            var blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
-            var reader = new FileReader();
-            reader.onloadend = function () {
-              var dataUrl = String(reader.result || '');
-              runEdgeTriage({ audioBase64: dataUrl, analyzeImage: true });
-            };
-            reader.readAsDataURL(blob);
-          };
-          edgeRecorder.start();
-          edgeRecTimer = setTimeout(stopEdgeRecording, 5200);
-          return { recording: true };
-        })
-        .catch(function () {
-          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'Mic blocked — analyzing camera frame only');
-          return runEdgeTriage({ transcript: '', analyzeImage: true });
+          setState('backup', '');
         });
+      }).catch(function () {
+        if (gen !== generation) return;
+        busy = false;
+        transcript = '';
+        setState('backup', 'That did not go through. Try again, or call 112.');
+      });
     }
 
-    function start(startOpts) {
-      var o = startOpts || {};
+    function stopRecording() {
+      if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+      if (recorder && recorder.state === 'recording') {
+        try { recorder.stop(); } catch (_) {}
+      }
+    }
+
+    function toggleClip() {
+      if (busy) return;
+      if (recording) { stopRecording(); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        setState('backup', 'Voice does not work on this phone. Call 112.');
+        return;
+      }
+      var gen = generation;
+      busy = true;
+      emitState();
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (stream) {
+        if (gen !== generation) { stopTracks(stream); return; }
+        recStream = stream;
+        var chunks = [];
+        var mimeType = '';
+        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          mimeType = 'audio/webm;codecs=opus';
+        } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) {
+          mimeType = 'audio/webm';
+        }
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+        recorder.ondataavailable = function (ev) {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = function () {
+          recording = false;
+          stopTracks(recStream);
+          recStream = null;
+          if (gen !== generation) return;
+          if (!chunks.length) { setState('backup', 'Nothing heard. Try again.'); return; }
+          var reader = new FileReader();
+          reader.onloadend = function () {
+            if (gen === generation) sendClip(String(reader.result || ''), gen);
+          };
+          reader.readAsDataURL(new Blob(chunks, { type: mimeType || 'audio/webm' }));
+        };
+        recorder.start();
+        busy = false;
+        recording = true;
+        transcript = '';
+        setState('backup', 'Listening...');
+        recTimer = setTimeout(stopRecording, 5200);
+      }).catch(function () {
+        if (gen !== generation) return;
+        busy = false;
+        recording = false;
+        stopTracks(recStream);
+        recStream = null;
+        setState('backup', 'Microphone is off. Allow it, or call 112.');
+      });
+    }
+
+    function start() {
+      var gen = ++generation;
       stopRequested = false;
       teardownWsOnly();
-      stopSpeechFallback();
-
-      if (o.forceRehearsal) {
-        enterRehearsalMode('Rehearsal mode enabled — canned AI voice + 1-tap controls.');
-        return Promise.resolve({ mode: 'rehearsal' });
+      transcript = '';
+      if (!root.ResQSync || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        enterBackup();
+        return;
       }
-
-      if (!root.ResQSync || typeof root.ResQSync.getGeminiToken !== 'function') {
-        enterRehearsalMode('Sync client unavailable — using Rehearsal mode.');
-        return Promise.resolve({ mode: 'rehearsal' });
-      }
-
-      setState('connecting', 'CONNECTING GEMINI LIVE...', 'Requesting ephemeral session token');
+      setState('connecting', 'Connecting...');
       // Unlock playback AudioContext during user gesture
       ensurePlayContext();
+      connectTimer = setTimeout(function () {
+        if (gen === generation && mode === 'connecting') { generation++; enterBackup(); }
+      }, 12000);
 
-      return root.ResQSync.getGeminiToken({ siteName: siteName })
-        .then(function (tokenResp) {
-          if (stopRequested) return { mode: 'idle' };
-          if (!tokenResp || tokenResp.available !== true || !tokenResp.wsUrl) {
-            var reason = (tokenResp && tokenResp.reason) || 'Gemini Live unavailable — using Rehearsal mode.';
-            enterRehearsalMode(reason);
-            return { mode: 'rehearsal', reason: reason };
-          }
-
-          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            enterRehearsalMode('Microphone API unavailable — using Rehearsal mode.');
-            return { mode: 'rehearsal' };
-          }
-
-          return navigator.mediaDevices.getUserMedia({
-            audio: {
-              channelCount: 1,
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true
-            },
-            video: false
-          }).then(function (audioStream) {
-            if (stopRequested) {
-              var tracks = audioStream.getTracks();
-              for (var t = 0; t < tracks.length; t++) tracks[t].stop();
-              return { mode: 'idle' };
-            }
-            return connectLiveSocket(tokenResp, audioStream);
-          }).catch(function () {
-            var msg = 'Microphone access denied — camera stays live in Rehearsal/1-tap mode.';
-            enterRehearsalMode(msg);
-            return { mode: 'rehearsal', reason: msg };
-          });
-        })
-        .catch(function (err) {
-          var msg = 'Token request failed (' + (err && err.message ? err.message : 'offline') + ') — using Rehearsal mode.';
-          enterRehearsalMode(msg);
-          return { mode: 'rehearsal', reason: msg };
+      root.ResQSync.getGeminiToken({ siteName: siteName }).then(function (tokenResp) {
+        if (gen !== generation) return;
+        if (!tokenResp || tokenResp.available !== true || !tokenResp.wsUrl) { enterBackup(); return; }
+        return navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        }).then(function (audioStream) {
+          if (gen !== generation) { stopTracks(audioStream); return; }
+          return connectLiveSocket(tokenResp, audioStream);
         });
+      }).catch(function () {
+        if (gen === generation) enterBackup();
+      });
     }
 
     function connectLiveSocket(tokenResp, audioStream) {
@@ -846,8 +678,8 @@
         } catch (err) {
           var tracks = audioStream.getTracks();
           for (var i = 0; i < tracks.length; i++) tracks[i].stop();
-          enterRehearsalMode('WebSocket blocked — using Rehearsal mode.');
-          finish({ mode: 'rehearsal' });
+          enterBackup();
+          finish({ mode: 'backup' });
           return;
         }
 
@@ -881,10 +713,7 @@
           setupFallbackTimer = setTimeout(function () {
             if (!setupReady && ws && ws.readyState === 1 && !stopRequested) {
               setupReady = true;
-              setState('live', 'GEMINI LIVE — VOICE + CAM', 'Streaming mic + 1fps viewfinder');
-              sendCameraFrame();
-              if (frameTimer) clearInterval(frameTimer);
-              frameTimer = setInterval(sendCameraFrame, FRAME_INTERVAL_MS);
+              goLive();
             }
           }, 2200);
 
@@ -899,77 +728,42 @@
           // onclose will handle fallback cleanly
         };
 
-        ws.onclose = function (ev) {
+        ws.onclose = function () {
           var wasLive = mode === 'live' || mode === 'connecting';
           teardownWsOnly();
-          if (stopRequested) {
-            setState('idle', 'VOICE + CAM STANDBY', '');
-            finish({ mode: 'idle' });
-            return;
-          }
-          if (wasLive) {
-            var codeNote = ev && ev.code ? (' (code ' + ev.code + (ev.reason ? ': ' + String(ev.reason).slice(0, 90) : '') + ')') : '';
-            enterRehearsalMode('Gemini Live disconnected' + codeNote + ' — switched cleanly to 1-tap controls.');
-            finish({ mode: 'rehearsal' });
-          }
+          if (!stopRequested && wasLive) enterBackup();
+          finish({ mode: mode });
         };
       });
     }
 
     function stop() {
+      generation++;
       stopRequested = true;
       teardownWsOnly();
-      stopSpeechFallback();
+      stopRecording();
+      stopTracks(recStream);
+      recStream = null;
+      recording = false;
+      busy = false;
       transcript = '';
-      setState('idle', 'VOICE + CAM STANDBY', '');
+      setState('idle', '');
     }
 
-    // One Voice at a Time: pauses mic uplink & Gemini playback while vetted first-aid card is read aloud.
+    // One voice at a time: pause mic uplink and AI playback while a step is read aloud.
     function pauseMic(paused) {
-      var next = Boolean(paused);
-      if (micPaused === next) return;
-      micPaused = next;
-      if (micPaused) {
-        stopPlayback();
-        stopSpeechFallback();
-      } else if (mode === 'rehearsal' && !stopRequested && !micMuted) {
-        startSpeechFallback();
-      }
-      emitState();
-    }
-
-    function setMicMuted(muted) {
-      micMuted = Boolean(muted);
-      if (micMuted) {
-        stopSpeechFallback();
-      } else if (mode === 'rehearsal' && !stopRequested && !micPaused) {
-        startSpeechFallback();
-      }
-      emitState();
+      micPaused = Boolean(paused);
+      if (micPaused) stopPlayback();
     }
 
     return {
       start: start,
       stop: stop,
       pauseMic: pauseMic,
-      setMicMuted: setMicMuted,
-      toggleEdgeVoiceClip: toggleEdgeVoiceClip,
-      runEdgeTriage: runEdgeTriage,
-      getMode: function () { return mode; },
-      isActive: function () { return mode === 'live' || mode === 'connecting' || mode === 'rehearsal'; },
-      isMicMuted: function () { return micMuted; },
-      isMicPaused: function () { return micPaused; }
+      toggleClip: toggleClip,
+      getMode: function () { return mode; }
     };
   }
 
-  var api = {
-    create: create
-  };
-
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = api;
-  }
-  if (root) {
-    root.ResQGeminiLive = api;
-  }
-})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));
+  root.ResQGeminiLive = { create: create };
+})(typeof globalThis !== 'undefined' ? globalThis : window);

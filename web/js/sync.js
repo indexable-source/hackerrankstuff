@@ -177,6 +177,9 @@
     updateUnitStatus: function (unitId, payload) {
       return request('POST', '/api/units/' + encodeURIComponent(unitId) + '/status', payload);
     },
+    updateUnitLocation: function (unitId, lat, lng) {
+      return request('POST', '/api/units/' + encodeURIComponent(unitId) + '/location', { lat: lat, lng: lng });
+    },
     simulateStep: function (unitId, payload) {
       return request('POST', '/api/units/' + encodeURIComponent(unitId) + '/simulate-step', payload);
     },

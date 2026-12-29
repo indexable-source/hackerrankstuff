@@ -146,7 +146,7 @@ export class ResQLinkRoom extends DurableObject {
         }
       }
       if (!this._state || !Array.isArray(this._state.units) || !Array.isArray(this._state.incidents)) {
-        this._state = createInitialState('medical', now);
+        this._state = createInitialState('live', now);
         this.persistState(this._state, now);
       }
     }
@@ -270,6 +270,11 @@ export class ResQLinkRoom extends DurableObject {
       const unitStatusMatch = /^\/api\/units\/([^/]+)\/status$/.exec(path);
       if (method === 'POST' && unitStatusMatch) {
         return this.handleUnitStatus(decodeURIComponent(unitStatusMatch[1]), request);
+      }
+
+      const locationMatch = /^\/api\/units\/([^/]+)\/location$/.exec(path);
+      if (method === 'POST' && locationMatch) {
+        return await this.handleUnitLocation(decodeURIComponent(locationMatch[1]), request);
       }
 
       const simStepMatch = /^\/api\/units\/([^/]+)\/simulate-step$/.exec(path);
@@ -442,12 +447,12 @@ export class ResQLinkRoom extends DurableObject {
     const incident = makeIncident(
       {
         id,
-        title: String(body.title || 'Live Incident — KLH Hyderabad').trim(),
+        title: String(body.title || 'Emergency report').trim(),
         type: body.type || (bleedingState === 'flowing' || bleedingState === 'soaking' ? 'bleeding' : 'medical'),
         severity,
         bleedingState,
         peopleAffected: Math.max(1, Number(body.peopleAffected) || 1),
-        locationName: String(body.locationName || 'KLH Aziznagar Campus').trim(),
+        locationName: String(body.locationName || 'Location not given').trim(),
         lat,
         lng,
         activeCardId,
@@ -463,6 +468,8 @@ export class ResQLinkRoom extends DurableObject {
       now
     );
 
+    // Without GPS the pin sits at the site centre; the UI must say so.
+    incident.locationApprox = body.lat == null || body.lng == null;
     state.incidents.push(incident);
     this.appendTimeline(
       state,
@@ -692,6 +699,7 @@ export class ResQLinkRoom extends DurableObject {
         inc.locationName = body.locationName.trim();
       }
       if (body.lat !== undefined && Number.isFinite(Number(body.lat))) inc.lat = Number(body.lat);
+      if (body.lat != null && body.lng != null) inc.locationApprox = false;
       if (body.lng !== undefined && Number.isFinite(Number(body.lng))) inc.lng = Number(body.lng);
       if (typeof body.summary === 'string' && body.summary.trim()) {
         inc.observations.push({
@@ -997,6 +1005,41 @@ export class ResQLinkRoom extends DurableObject {
     return json({ ok: true, unit, incident: inc, state });
   }
 
+  // Real GPS position from the responder phone while it is on a job.
+  async handleUnitLocation(unitId, request) {
+    const body = await readJsonBody(request);
+    const lat = Number(body && body.lat);
+    const lng = Number(body && body.lng);
+    if (!body || body.lat == null || body.lng == null || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) {
+      return json({ ok: false, error: 'Valid lat and lng are required' }, 400);
+    }
+    const now = Date.now();
+    const state = this.loadState(now);
+    const unit = state.units.find((item) => item.id === unitId);
+    if (!unit) return json({ ok: false, error: `Unit not found: ${unitId}` }, 404);
+    const inc = state.incidents.find((item) => item.id === unit.assignedIncidentId);
+    if (!inc) return json({ ok: false, error: `Unit ${unitId} has no active job` }, 409);
+
+    unit.lat = lat;
+    unit.lng = lng;
+    unit.gpsAt = now;
+    if (unit.status !== 'on_site') {
+      // Refresh the road route at most every 20 seconds; estimate in between.
+      if (!unit.routedAt || now - unit.routedAt > 20000) {
+        unit.routedAt = now;
+        const route = await computeRoute(this.env, { fromLat: lat, fromLng: lng, toLat: inc.lat, toLng: inc.lng, unitId });
+        if (unit.assignedIncidentId !== inc.id) return json({ ok: true, unit });
+        unit.route = route;
+        unit.routeProgress = 0;
+        unit.etaMin = route.durationMin;
+      }
+    }
+    unit.updatedAt = now;
+    this.persistState(state, now);
+    this.broadcastState(state);
+    return json({ ok: true, unit });
+  }
+
   async handleSimulateStep(unitId, request) {
     const body = await readJsonBody(request);
     if (!body) return json({ ok: false, error: 'Invalid JSON body' }, 400);
@@ -1146,7 +1189,7 @@ export class ResQLinkRoom extends DurableObject {
     const now = Date.now();
     this.ensureSchema();
     this.ctx.storage.sql.exec('DELETE FROM frames');
-    const state = createInitialState(body.preset || 'medical', now);
+    const state = createInitialState(body.preset || 'live', now);
     this.persistState(state, now);
     this.broadcastState(state);
 

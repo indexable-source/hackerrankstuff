@@ -52,7 +52,21 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        web.setWebChromeClient(new WebChromeClient());
+        settings.setGeolocationEnabled(true);
+        if (android.os.Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { android.Manifest.permission.ACCESS_FINE_LOCATION }, 1);
+        }
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(
+                    String origin, android.webkit.GeolocationPermissions.Callback callback) {
+                String base = getConfiguredServerUrl();
+                callback.invoke(origin, base.length() > 0 && (origin + "/").startsWith(base + "/"), false);
+            }
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -171,7 +185,7 @@ public class MainActivity extends Activity {
             + ".primary{background:#1d4ed8;color:#fff;}"
             + ".dial{background:#c81e1e;color:#fff;}"
             + "</style></head><body><div class=\"card\">"
-            + "<span class=\"tag\">DRILL • RESPONDER</span>"
+            + "<span class=\"tag\">RESPONDER</span>"
             + "<h1>ResQLink Server Setup</h1>"
             + "<p>Paste your Cloudflare Worker URL (no trailing slash). The Responder app connects with zero camera/mic permissions.</p>"
             + (msg.length() > 0 ? "<div class=\"err\">" + msg + "</div>" : "")

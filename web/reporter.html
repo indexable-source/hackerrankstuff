@@ -2,273 +2,67 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#111316">
-  <title>ResQLink Reporter — KLH Hyderabad (DRILL)</title>
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" type="image/png" href="/icons/icon-reporter-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/tokens.css">
-  <link rel="stylesheet" href="/css/reporter.css">
+  <title>ResQLink</title>
+  <link rel="stylesheet" href="css/reporter.css?v=3">
 </head>
-<body class="reporter-body">
-  <div class="reporter-shell">
-    <!-- Top HUD Bar (always visible) -->
-    <header class="hud-topbar" role="banner">
-      <div class="hud-left">
-        <span class="badge-drill" id="drillBadge">DRILL</span>
-        <span class="conn-pill" id="connStatus" title="Sync connection">
-          <span class="conn-dot" id="connDot"></span>
-          <span class="mono" id="connLabel">SYNC</span>
-        </span>
-        <div class="incident-chip" id="incidentChip">
-          <span class="mono incident-id" id="incidentIdText">STANDBY</span>
-          <span class="badge-sev badge-sev-low hidden" id="incidentSevBadge">LOW</span>
-        </div>
-      </div>
-      <div class="hud-right">
-        <button type="button" class="icon-btn hidden" id="serverGearBtn" aria-label="Server URL Settings" title="Configure Server URL">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-        <button type="button" class="call-112-btn" id="call112Btn" aria-label="Call 112 Emergency">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.25 1.01l-2.2 2.2z"/>
-          </svg>
-          <span>Call 112</span>
-        </button>
-      </div>
-    </header>
+<body>
+  <header class="top">
+    <span id="title">ResQLink</span>
+    <button id="callBtn" class="call" type="button">Call 112</button>
+  </header>
+  <div id="conn" class="conn" hidden>Not connected. Trying again...</div>
 
-    <!-- Front-Camera Viewfinder Stage -->
-    <section class="viewfinder-stage" aria-label="Live camera viewfinder">
-      <div class="viewfinder-frame" id="viewfinderFrame">
-        <video id="cameraVideo" class="viewfinder-video mirrored" playsinline autoplay muted></video>
-        <canvas id="demoHandCanvas" class="demo-hand-canvas hidden" width="640" height="480"></canvas>
-        <canvas id="woundOverlayCanvas" class="wound-overlay-canvas"></canvas>
-
-        <!-- Viewfinder Top HUD Pills -->
-        <div class="vf-top-bar">
-          <div class="vf-status-stack">
-            <span class="vf-pill vf-pill-idle" id="aiModePill">VOICE + CAM READY</span>
-            <span class="vf-pill vf-pill-feed hidden" id="feedBadge">
-              <span class="feed-dot"></span> 1FPS FEED
-            </span>
-          </div>
-          <div class="vf-cam-actions">
-            <button type="button" class="vf-btn hidden" id="demoCoverBtn" title="Simulate pressing hand covering cut to test Occlusion Hold">
-              Sim Cover Cut
-            </button>
-            <button type="button" class="vf-btn" id="flipCamBtn" title="Switch Front / Rear Camera">
-              Flip Cam
-            </button>
-          </div>
-        </div>
-
-        <!-- Viewfinder Bottom Overlay Controls (timer + live caption) -->
-        <div class="vf-bottom-bar">
-          <div class="ring-controls hidden" id="ringControls">
-            <button type="button" class="vf-mini-btn" id="ringPauseBtn">Pause</button>
-            <button type="button" class="vf-mini-btn" id="ringResetBtn">Reset 10:00</button>
-            <button type="button" class="vf-mini-btn" id="ringClearBtn">Clear</button>
-          </div>
-          <div class="live-caption hidden" id="liveCaption" aria-live="polite"></div>
-        </div>
-      </div>
-
-      <!-- Primary Gemini Live + Cloudflare Edge AI Voice & Cam Control Bar -->
-      <div class="voice-bar">
-        <button type="button" class="voice-start-btn" id="startLiveBtn">
-          <span class="voice-pulse" id="voicePulse"></span>
-          <span id="startLiveLabel">Start Live Voice + Cam</span>
-        </button>
-        <button type="button" class="voice-edge-btn" id="edgeSpeakBtn" title="Record voice + front-cam frame for Cloudflare Edge AI triage">
-          Speak (Edge AI)
-        </button>
-        <button type="button" class="voice-mute-btn hidden" id="muteMicBtn" aria-pressed="false">
-          Mute Mic
-        </button>
-        <button type="button" class="voice-demo-btn hidden" id="useDemoCamBtn" title="Toggle Demo Hand fallback">
-          Demo Hand
-        </button>
-      </div>
-    </section>
-
-    <!-- Live Responder Status Strip -->
-    <section class="responder-strip" id="responderStrip" aria-live="polite">
-      <div class="responder-row">
-        <div class="responder-info">
-          <span class="resp-badge resp-badge-idle" id="respUnitBadge">READY — KLH HYDERABAD</span>
-          <span class="resp-meta" id="respEtaText">Tap wound on cam or press Stage 1 below</span>
-        </div>
-        <span class="mono resp-bleed-pill hidden" id="respBleedPill">FLOWING</span>
-      </div>
-      <div class="operator-msg-banner hidden" id="operatorMsgBanner">
-        <div class="operator-msg-text" id="operatorMsgText"></div>
-        <form class="quick-reply-form" id="quickReplyForm">
-          <input type="text" id="quickReplyInput" class="quick-reply-input" placeholder="Reply to Command..." maxlength="160" autocomplete="off">
-          <button type="submit" class="quick-reply-btn">Send</button>
-        </form>
-      </div>
-    </section>
-
-    <!-- Docked Bottom Sheet / Action Strip -->
-    <main class="action-dock">
-      <nav class="dock-tabs" role="tablist" aria-label="Reporter Controls">
-        <button type="button" class="dock-tab active" role="tab" aria-selected="true" data-tab="stage" id="tabStage">
-          Stage Controls
-        </button>
-        <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="card" id="tabCard">
-          First-Aid Card <span class="tab-dot hidden" id="cardTabDot"></span>
-        </button>
-        <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="judge" id="tabJudge">
-          Judge Report
-        </button>
-      </nav>
-
-      <!-- TAB 1: 1-Tap Stage Demo Controls -->
-      <section class="dock-panel" id="panelStage" role="tabpanel" aria-labelledby="tabStage">
-        <div class="stage-grid">
-          <button type="button" class="stage-btn stage-btn-cut" id="btnStageCut">
-            <span class="stage-num mono">1</span>
-            <span class="stage-copy">
-              <strong>Report Hand Cut</strong>
-              <small>KLH palm laceration + 10:00 timer</small>
-            </span>
-          </button>
-
-          <button type="button" class="stage-btn stage-btn-soaking" id="btnStageSoaking">
-            <span class="stage-num mono">2</span>
-            <span class="stage-copy">
-              <strong>Still Bleeding / Soaking</strong>
-              <small>Escalate CRITICAL + 2nd Pad card</small>
-            </span>
-          </button>
-
-          <button type="button" class="stage-btn stage-btn-slowing" id="btnStageSlowing">
-            <span class="stage-num mono">3</span>
-            <span class="stage-copy">
-              <strong>Bleeding Slowing</strong>
-              <small>Update state + monitor card</small>
-            </span>
-          </button>
-
-          <button type="button" class="stage-btn stage-btn-embedded" id="btnStageEmbedded">
-            <span class="stage-num mono">!</span>
-            <span class="stage-copy">
-              <strong>Embedded Object</strong>
-              <small>Do Not Pull Out vetted card</small>
-            </span>
-          </button>
-        </div>
-
-        <!-- Inline Active Vetted First-Aid Preview -->
-        <div class="inline-card hidden" id="inlineCardBox">
-          <div class="inline-card-head">
-            <div>
-              <span class="card-tag mono" id="inlineCardBadge">PRESS &amp; HOLD 10 MIN</span>
-              <h2 class="inline-card-title" id="inlineCardTitle">Severe Bleeding — Direct Pressure</h2>
-            </div>
-            <div class="inline-card-actions">
-              <button type="button" class="read-btn" id="inlineReadBtn">Read Aloud</button>
-              <button type="button" class="ghost-btn" id="inlineOpenCardBtn">Steps</button>
-            </div>
-          </div>
-          <p class="inline-card-prompt" id="inlineCardPrompt"></p>
-        </div>
-      </section>
-
-      <!-- TAB 2: Vetted NHS / St John First-Aid Cards -->
-      <section class="dock-panel hidden" id="panelCard" role="tabpanel" aria-labelledby="tabCard">
-        <div class="card-picker" id="cardPicker">
-          <button type="button" class="card-pill active" data-card-id="bleeding_pressure">Direct Pressure</button>
-          <button type="button" class="card-pill" data-card-id="bleeding_soaking">Soaking / 2nd Pad</button>
-          <button type="button" class="card-pill" data-card-id="bleeding_embedded">Embedded Object</button>
-          <button type="button" class="card-pill" data-card-id="bleeding_slowing">Slowing</button>
-          <button type="button" class="card-pill" data-card-id="shock_care">Shock Care</button>
-        </div>
-
-        <article class="vetted-card" id="cardDetailBox">
-          <div class="vetted-card-top">
-            <div>
-              <span class="card-tag mono" id="cardBadge">PRESS &amp; HOLD 10 MIN</span>
-              <h2 class="vetted-card-title" id="cardTitle">Severe Bleeding — Direct Pressure</h2>
-            </div>
-            <button type="button" class="read-btn" id="cardReadBtn">Read Aloud</button>
-          </div>
-          <p class="vetted-card-hint">Tap each completed step to sync directly to Command Board &amp; Responder:</p>
-          <div class="steps-list" id="cardStepsList"></div>
-          <div class="vetted-card-warning" id="cardWarning"></div>
-          <div class="vetted-card-source mono" id="cardSource"></div>
-        </article>
-      </section>
-
-      <!-- TAB 3: Judge Quick Report -->
-      <section class="dock-panel hidden" id="panelJudge" role="tabpanel" aria-labelledby="tabJudge">
-        <form class="judge-form" id="judgeReportForm">
-          <div class="judge-field">
-            <label class="field-label">Incident Type</label>
-            <div class="chip-row" id="judgeTypeGroup">
-              <button type="button" class="choice-chip active" data-type="medical">Medical</button>
-              <button type="button" class="choice-chip" data-type="bleeding">Bleeding</button>
-              <button type="button" class="choice-chip" data-type="flood">Flood</button>
-              <button type="button" class="choice-chip" data-type="supplies">Supplies</button>
-            </div>
-          </div>
-
-          <div class="judge-field">
-            <div class="field-label-row">
-              <label class="field-label">KLH Hyderabad Location</label>
-              <button type="button" class="gps-btn" id="judgeGpsBtn">Use My GPS</button>
-            </div>
-            <div class="chip-row" id="judgeLocGroup">
-              <button type="button" class="choice-chip active" data-loc="KLH Main Block" data-lat="17.3484" data-lng="78.3396">KLH Main Block</button>
-              <button type="button" class="choice-chip" data-loc="KLH Sports Complex" data-lat="17.3468" data-lng="78.3422">KLH Sports</button>
-              <button type="button" class="choice-chip" data-loc="KLH Innovation Hall" data-lat="17.3488" data-lng="78.3388">Hackathon Hall</button>
-              <button type="button" class="choice-chip" data-loc="KLH Gate 2 (Moinabad Rd)" data-lat="17.3490" data-lng="78.3412">KLH Gate 2</button>
-              <button type="button" class="choice-chip" data-loc="TSPA / Appa Junction" data-lat="17.3610" data-lng="78.3830">TSPA / ORR</button>
-            </div>
-            <div class="gps-status mono hidden" id="judgeGpsStatus"></div>
-          </div>
-
-          <div class="judge-field">
-            <label class="field-label" for="judgeNoteInput">1-Line Scene Note</label>
-            <input type="text" id="judgeNoteInput" class="text-input" placeholder="e.g. Volunteer twisted ankle near main auditorium" maxlength="160" autocomplete="off">
-          </div>
-
-          <button type="submit" class="judge-submit-btn" id="judgeSubmitBtn">
-            Send Live Pin to Board
-          </button>
-          <div class="judge-feedback hidden" id="judgeFeedback" aria-live="polite"></div>
-        </form>
-      </section>
-    </main>
-  </div>
-
-  <!-- APK Server URL Configuration Modal -->
-  <div class="modal-backdrop hidden" id="serverModal" role="dialog" aria-modal="true" aria-labelledby="serverModalTitle">
-    <div class="modal-card">
-      <h3 class="modal-title" id="serverModalTitle">Reporter Server URL</h3>
-      <p class="modal-desc">Set the ResQLink Worker URL used by this Android APK (e.g. https://resqlink-demo.yourname.workers.dev).</p>
-      <input type="url" id="serverUrlInput" class="text-input mono" placeholder="https://...">
-      <div class="modal-actions">
-        <button type="button" class="ghost-btn" id="serverCancelBtn">Cancel</button>
-        <button type="button" class="read-btn" id="serverSaveBtn">Save &amp; Reconnect</button>
-      </div>
+  <main class="cam">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="camError" class="camerror" hidden>
+      <p>The camera is off. Allow camera access to show what is happening.</p>
+      <button id="camRetry" type="button">Retry</button>
     </div>
-  </div>
+    <button id="flipBtn" class="flip" type="button" aria-label="Flip camera">&#8646;</button>
+    <div class="lines">
+      <div id="dispatch" class="line dispatch" aria-live="polite" hidden></div>
+      <div id="caption" class="line" aria-live="polite" hidden></div>
+    </div>
+  </main>
 
-  <!-- Toast feedback -->
-  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  <section class="sheet">
+    <div id="notice" class="notice" role="alert" hidden></div>
+    <div id="gpsNote" class="notice" hidden>Location is off. Say where you are.</div>
 
-  <script src="/shared/core.js"></script>
-  <script src="/js/sync.js"></script>
-  <script src="/js/wound-overlay.js"></script>
-  <script src="/js/gemini-live.js"></script>
-  <script src="/js/reporter.js"></script>
+    <div id="ready" class="group">
+      <div class="big">What happened?</div>
+      <button id="talkBtn" class="btn red" type="button">Talk to get help</button>
+      <button id="typeBtn" class="btn sec" type="button">Type instead</button>
+      <form id="typeForm" class="typeform" hidden>
+        <input id="typeInput" type="text" maxlength="300" placeholder="What happened, and where?" aria-label="What happened" autocomplete="off">
+        <button id="sendBtn" class="btn" type="submit">Send</button>
+      </form>
+      <div class="small">Prototype. In a real emergency, call 112.</div>
+    </div>
+
+    <div id="active" class="group" hidden>
+      <div id="stepCount" class="muted"></div>
+      <div id="stepText" class="big" aria-live="polite"></div>
+      <div id="warning" class="warning"></div>
+      <div id="bleedRow" class="row" hidden>
+        <button id="stillBtn" class="btn sec quick" type="button">Still bleeding</button>
+        <button id="slowBtn" class="btn sec quick" type="button">Slowing</button>
+      </div>
+      <button id="doneBtn" class="btn" type="button">Done, next step</button>
+      <button id="talk2Btn" class="btn sec" type="button">Talk</button>
+    </div>
+
+    <div id="closed" class="group" hidden>
+      <div class="big">This report is closed.</div>
+      <button id="newBtn" class="btn" type="button">New report</button>
+    </div>
+  </section>
+
+  <script src="shared/core.js?v=3"></script>
+  <script src="js/sync.js?v=3"></script>
+  <script src="js/gemini-live.js?v=3"></script>
+  <script src="js/reporter.js?v=3"></script>
 </body>
 </html>

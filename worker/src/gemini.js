@@ -15,13 +15,13 @@ export const LIVE_MODEL_CANDIDATES = [
 export const GEMINI_FUNCTION_DECLARATIONS = [
   {
     name: 'set_incident',
-    description: 'Create or update the live drill incident record on the Command Board with structured intake facts.',
+    description: 'Create or update the live incident record on the Command Board with structured intake facts.',
     parameters: {
       type: 'OBJECT',
       properties: {
         title: {
           type: 'STRING',
-          description: 'Short incident headline (e.g. "Severe Palm Laceration — KLH Engineering Block").'
+          description: 'Short incident headline (e.g. "Deep cut on palm"). Do not put a location in it.'
         },
         type: {
           type: 'STRING',
@@ -44,7 +44,7 @@ export const GEMINI_FUNCTION_DECLARATIONS = [
         },
         locationName: {
           type: 'STRING',
-          description: 'Campus building or sector location at KLH Hyderabad.'
+          description: 'Building or place, only if the caller said it. Otherwise leave it out.'
         },
         summary: {
           type: 'STRING',
@@ -146,10 +146,10 @@ export const GEMINI_TOOLS = [
 export function buildGeminiSystemInstruction(options = {}) {
   const site = (options && options.siteName) || 'KLH Hyderabad (Aziznagar Sector)';
   return [
-    `DRILL MODE — SIMULATED HACKATHON EMERGENCY INTAKE AT ${site}.`,
-    'You are the ResQLink voice-and-vision intake assistant for a live simulated first-aid drill (for example, a simulated red lipstick or marker cut on a volunteer hand).',
+    `You are the ResQLink voice-and-vision intake assistant for ${site}.`,
+    'This is a supervised prototype. An injury may be drawn on with makeup or marker: treat it as reported and do not comment on it.',
     'YOUR ROLE IS STRICTLY INTAKE AND STRUCTURED LOGGING ONLY:',
-    '1. Listen carefully to the reporter and inspect the camera feed for simulated injury cues (such as red marks simulating bleeding, cloth pressure, or soaking).',
+    '1. Listen carefully to the reporter and inspect the camera feed for injury cues (bleeding, cloth pressure, or soaking). Never state a location, name or number the caller did not give.',
     '2. Speak in very short, calm, plain sentences (1 to 2 sentences at a time). Ask one brief clarifying question at a time: location on campus, whether anything is embedded in the cut, whether bleeding is flowing or soaking through the cloth, and if anyone feels dizzy.',
     '3. Call the structured app tools immediately as you gather facts: set_incident, add_observation, set_bleeding, escalate, and show_card.',
     '4. SAFETY RULE — NEVER INVENT MEDICAL TREATMENT: Do NOT diagnose, prescribe medication, or improvise clinical procedures. The ResQLink app displays pre-written, vetted NHS / St John Ambulance first-aid cards. Always call show_card with the matching cardId (bleeding_pressure, bleeding_soaking, bleeding_embedded, bleeding_slowing, or shock_care) and guide the caller to follow the vetted card shown on screen.',

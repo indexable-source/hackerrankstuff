@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
             + ".primary{background:#1d4ed8;color:#fff;}"
             + ".dial{background:#c81e1e;color:#fff;}"
             + "</style></head><body><div class=\"card\">"
-            + "<span class=\"tag\">DRILL • REPORTER</span>"
+            + "<span class=\"tag\">REPORTER</span>"
             + "<h1>ResQLink Server Setup</h1>"
             + "<p>Paste your Cloudflare Worker URL (no trailing slash). The Reporter app will open front-camera &amp; voice triage.</p>"
             + (msg.length() > 0 ? "<div class=\"err\">" + msg + "</div>" : "")

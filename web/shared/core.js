@@ -4,65 +4,59 @@
   'use strict';
 
   var SITE_META = {
-    name: 'KLH Hyderabad — Aziznagar Sector',
+    name: 'KLH Hyderabad, Bowrampet',
     shortName: 'KLH Hyderabad',
-    center: [17.3480, 78.3400],
+    center: [17.547289, 78.403962],
     zoom: 13,
     emergencyNumber: '112'
   };
 
-  // Five coverage zones around KL University Hyderabad (Aziznagar / Moinabad Rd / TSPA / Gandipet / Himayat Sagar)
+  // Real localities around the KLH Bowrampet campus (positions from OpenStreetMap).
   var ZONES = [
-    { id: 'zone-klh', name: 'KLH Aziznagar Campus', shortName: 'KLH Campus', lat: 17.3480, lng: 78.3400, radiusM: 1450, importance: 1.3 },
-    { id: 'zone-tspa', name: 'TSPA / Appa Junction (ORR)', shortName: 'TSPA / ORR', lat: 17.3610, lng: 78.3830, radiusM: 1850, importance: 1.4 },
-    { id: 'zone-himayat', name: 'Himayat Sagar / Kismatpur', shortName: 'Himayat Sagar', lat: 17.3390, lng: 78.3760, radiusM: 1650, importance: 1.1 },
-    { id: 'zone-gandipet', name: 'Gandipet / Narsingi Corridor', shortName: 'Gandipet', lat: 17.3840, lng: 78.3560, radiusM: 1850, importance: 1.1 },
-    { id: 'zone-moinabad', name: 'Moinabad / Chilkur Road', shortName: 'Moinabad', lat: 17.3250, lng: 78.2970, radiusM: 2000, importance: 1.0 }
+    { id: 'zone-bowrampet', name: 'Bowrampet', shortName: 'Bowrampet', lat: 17.547289, lng: 78.403962, radiusM: 1500, importance: 1.3 },
+    { id: 'zone-bachupally', name: 'Bachupally', shortName: 'Bachupally', lat: 17.541055, lng: 78.363548, radiusM: 1700, importance: 1.2 },
+    { id: 'zone-nizampet', name: 'Nizampet', shortName: 'Nizampet', lat: 17.515397, lng: 78.381716, radiusM: 1700, importance: 1.2 },
+    { id: 'zone-gandimaisamma', name: 'Gandimaisamma', shortName: 'Gandimaisamma', lat: 17.575075, lng: 78.423577, radiusM: 1700, importance: 1.1 },
+    { id: 'zone-dundigal', name: 'Dundigal', shortName: 'Dundigal', lat: 17.607532, lng: 78.414173, radiusM: 1900, importance: 1.0 }
   ];
 
-  // Stationary fixed responder bases positioned to demonstrate the real coverage tradeoff on KLH Hyderabad incidents:
-  // - AMB-01 (TSPA Post): Fastest to KLH (~5 min), but leaving leaves TSPA/ORR and Himayat Sagar uncovered (red)!
-  // - AMB-02 (Gandipet Hub): ~3 min slower to KLH (~8 min), but keeps TSPA & Himayat Sagar green (covered by AMB-01)!
-  // - RES-03 (Moinabad Quick-Bike): West-side rapid kit/supply unit (~9 min to KLH), keeps Moinabad covered.
+  // Unit starting points. AMB-01 starts at the dispatcher position; live phone GPS takes over once it drives.
   var DEFAULT_UNITS = [
     {
       id: 'AMB-01',
-      name: 'Ambulance 01 — TSPA Medical Post',
+      name: 'Ambulance 01',
       callsign: 'AMB-01',
       type: 'ambulance',
-      baseName: 'TSPA Gate Medical Post (Moinabad Rd)',
-      baseLat: 17.3515,
-      baseLng: 78.3660,
+      baseName: 'Bowrampet',
+      baseLat: 17.547288668053785,
+      baseLng: 78.40396205890224,
       kits: 4,
       maxKits: 4,
-      crew: 'EMT Ravi & Priya',
       capabilities: ['bleeding', 'trauma', 'medical', 'supplies']
     },
     {
       id: 'AMB-02',
-      name: 'Ambulance 02 — Gandipet Central Hub',
+      name: 'Ambulance 02',
       callsign: 'AMB-02',
       type: 'ambulance',
-      baseName: 'Gandipet / Kokapet Hub',
-      baseLat: 17.3855,
-      baseLng: 78.3440,
+      baseName: 'Gandimaisamma',
+      baseLat: 17.575075,
+      baseLng: 78.423577,
       kits: 5,
       maxKits: 5,
-      crew: 'EMT Karthik & Sneha',
       capabilities: ['bleeding', 'trauma', 'medical', 'flood']
     },
     {
       id: 'RES-03',
-      name: 'Rapid Unit 03 — Moinabad Response Bike',
+      name: 'Response bike 03',
       callsign: 'RES-03',
       type: 'rapid_bike',
-      baseName: 'Moinabad / Chilkur Base',
-      baseLat: 17.3260,
-      baseLng: 78.2990,
+      baseName: 'Nizampet',
+      baseLat: 17.515397,
+      baseLng: 78.381716,
       kits: 3,
       maxKits: 3,
-      crew: 'Responder Ajay',
-      capabilities: ['bleeding', 'supplies', 'flood']
+      capabilities: ['bleeding', 'medical', 'supplies', 'flood']
     }
   ];
 
@@ -72,7 +66,7 @@
     bleeding_pressure: {
       id: 'bleeding_pressure',
       title: 'Severe Bleeding — Direct Pressure',
-      source: 'NHS / St John First-Aid Reference (Demo)',
+      source: 'NHS / St John First-Aid Reference',
       badge: 'PRESS & HOLD 10 MIN',
       timerSeconds: 600,
       spokenPrompt: 'Apply firm, direct pressure right over the cut using a clean cloth. Keep pressing steadily for ten minutes. Do not lift the cloth to check.',
@@ -88,23 +82,23 @@
     bleeding_soaking: {
       id: 'bleeding_soaking',
       title: 'Blood Soaking Through — Add Second Pad',
-      source: 'NHS / St John First-Aid Reference (Demo)',
+      source: 'NHS / St John First-Aid Reference',
       badge: 'DO NOT REMOVE FIRST CLOTH',
       timerSeconds: 600,
-      spokenPrompt: 'Do not remove the first cloth. Place a second clean cloth right on top and press harder. Dispatch has been escalated to critical priority.',
+      spokenPrompt: 'Do not remove the first cloth. Place a second clean cloth right on top and press harder.',
       steps: [
         'LEAVE the soaked cloth in place — removing it disturbs clotting.',
         'Place a fresh clean pad directly on top of the first cloth.',
         'Apply firmer, sustained pressure with both hands if available.',
         'Have the person sit or lie down and watch for dizziness or paleness.',
-        'Keep line open — Responder unit has been alerted to escalation.'
+        'Stay on this screen. The dispatcher can see this update.'
       ],
-      warning: 'Escalated to CRITICAL priority on Command Board and Responder phone.'
+      warning: 'If blood sprays, spurts or will not stop, call 112 now.'
     },
     bleeding_embedded: {
       id: 'bleeding_embedded',
       title: 'Embedded Object — Press Around Edges',
-      source: 'NHS / St John First-Aid Reference (Demo)',
+      source: 'NHS / St John First-Aid Reference',
       badge: 'DO NOT PULL OBJECT OUT',
       timerSeconds: 600,
       spokenPrompt: 'Do not pull the object out. Build padding on either side of the object and press firmly around the edges, never directly onto the object.',
@@ -119,7 +113,7 @@
     bleeding_slowing: {
       id: 'bleeding_slowing',
       title: 'Bleeding Slowing — Maintain & Monitor',
-      source: 'NHS / St John First-Aid Reference (Demo)',
+      source: 'NHS / St John First-Aid Reference',
       badge: 'HOLD PRESSURE & MONITOR',
       timerSeconds: 300,
       spokenPrompt: 'Good — bleeding is slowing. Keep steady pressure until the responder arrives. Watch for chills, pale skin, or dizziness.',
@@ -134,7 +128,7 @@
     shock_care: {
       id: 'shock_care',
       title: 'Suspected Shock — Lie Flat & Keep Warm',
-      source: 'NHS / St John First-Aid Reference (Demo)',
+      source: 'NHS / St John First-Aid Reference',
       badge: 'MONITOR BREATHING',
       timerSeconds: 300,
       spokenPrompt: 'Help the person lie down, keep them warm with a jacket, do not give food or water, and keep talking to them until responders arrive.',
@@ -335,7 +329,6 @@
         unitType: u.type,
         baseName: u.baseName,
         kits: u.kits,
-        crew: u.crew,
         hasCapability: hasCap,
         distanceKm: distKm,
         etaMin: etaMin,
@@ -388,7 +381,7 @@
             ' shifts to amber but stays under 10m SLA.';
         } else {
           opt.headline = opt.etaMin + ' min ETA — full sector coverage kept';
-          opt.reason = 'All 5 KLH Hyderabad zones remain covered under 7 min.';
+          opt.reason = 'All areas remain covered under 7 min.';
         }
       }
 
@@ -422,7 +415,6 @@
       assignedIncidentId: null,
       kits: def.kits,
       maxKits: def.maxKits,
-      crew: def.crew,
       capabilities: def.capabilities.slice(),
       route: null,
       routeProgress: 0,
@@ -439,7 +431,7 @@
       severity: raw.severity || 'medium',
       bleedingState: raw.bleedingState || 'none',
       peopleAffected: Math.max(1, Number(raw.peopleAffected) || 1),
-      locationName: raw.locationName || 'KLH Aziznagar Campus',
+      locationName: raw.locationName || 'Location not given',
       lat: Number(raw.lat),
       lng: Number(raw.lng),
       status: raw.status || 'queued',
@@ -471,6 +463,7 @@
   }
 
   var PRESET_INCIDENTS = {
+    live: function () { return []; },
     medical: function (now) {
       return [
         makeIncident({
@@ -639,14 +632,14 @@
 
   function createInitialState(preset, now) {
     var ts = typeof now === 'number' ? now : Date.now();
-    var pName = PRESET_INCIDENTS[preset] ? preset : 'medical';
+    var pName = PRESET_INCIDENTS[preset] ? preset : 'live';
     var units = DEFAULT_UNITS.map(function (u) { return makeUnit(u, ts); });
     var incidents = sortIncidents(PRESET_INCIDENTS[pName](ts), ts);
     var zones = computeZoneCoverage(units, ZONES, null);
     return {
       version: 1,
       preset: pName,
-      drillMode: true,
+      drillMode: pName !== 'live',
       rehearsalMode: false,
       siteMeta: SITE_META,
       zones: zones,
@@ -660,8 +653,8 @@
           action: 'scene_reset',
           incidentId: null,
           unitId: null,
-          summary: 'Control room initialized (' + pName + ' preset) — 3 KLH Hyderabad incidents queued, 3 units ready.',
-          detail: 'DRILL MODE active. Coverage times are straight-line/road-factor prototype estimates.'
+          summary: 'Board cleared. ' + units.length + ' units ready.',
+          detail: 'Coverage times are estimates.'
         }
       ],
       connectedClients: { dashboard: 0, reporter: 0, responder: 0 }

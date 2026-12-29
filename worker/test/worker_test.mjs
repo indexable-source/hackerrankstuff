@@ -189,10 +189,12 @@ async function runTests() {
     const initial = await h.api('GET', '/api/state');
     assert.equal(initial.res.status, 200);
     assert.equal(initial.data.siteMeta.shortName, 'KLH Hyderabad');
-    assert.equal(initial.data.incidents.length, 3);
+    assert.equal(initial.data.incidents.length, 0);
+    assert.equal((await h.api('POST', '/api/units/AMB-02/location', { lat: 17.36, lng: 78.35 })).res.status, 409);
+    assert.equal((await h.api('POST', '/api/units/AMB-02/location', { lat: 'x' })).res.status, 400);
     assert.equal(initial.data.units.length, 3);
     assert.equal(initial.data.zones.length, 5);
-    assert.ok(initial.data.zones.every((z) => z.status === 'covered'));
+    assert.ok(initial.data.zones.every((z) => z.status !== 'uncovered'));
 
     // 3. WebSocket hibernation connect, initial state, ping/pong, identify, connectedClients
     const dash = await h.connectWs('?role=dashboard');
@@ -223,8 +225,8 @@ async function runTests() {
     assert.equal(created.data.ok, true);
     const incId = created.data.incident.id;
     assert.match(incId, /^INC-\d+$/);
-    assert.equal(created.data.incident.lat, 17.348);
-    assert.equal(created.data.incident.lng, 78.34);
+    assert.equal(created.data.incident.lat, 17.547289);
+    assert.equal(created.data.incident.lng, 78.403962);
     assert.equal(created.data.incident.activeCardId, 'bleeding_pressure');
     const initialPriority = created.data.incident.priorityScore;
     assert.ok(initialPriority >= 80, `Expected flowing bleeding priority >= 80, got ${initialPriority}`);
@@ -307,8 +309,8 @@ async function runTests() {
     assert.equal(covRes.data.options.length, 3);
     const optAmb1 = covRes.data.options.find((o) => o.unitId === 'AMB-01');
     const optAmb2 = covRes.data.options.find((o) => o.unitId === 'AMB-02');
-    assert.ok(optAmb1.newlyUncoveredCount >= 1);
-    assert.equal(optAmb2.newlyUncoveredCount, 0);
+    assert.equal(optAmb1.newlyUncoveredCount, 0);
+    assert.ok(optAmb2.newlyUncoveredCount >= 1);
 
     // 7. Dispatch AMB-02 -> route computed, coverage tradeoff logged, targeted WS alert sent
     const alertsBeforeDispatch = resp.clientWs.sent.filter((m) => m.type === 'alert').length;
@@ -400,7 +402,7 @@ async function runTests() {
     assert.equal(resolved.data.unit.kits, kitsBefore - 1);
     assert.equal(resolved.data.incident.status, 'resolved');
     assert.ok(resolved.data.incident.resolvedAt > 0);
-    assert.ok(resolved.data.state.zones.every((z) => z.status === 'covered'));
+    assert.ok(resolved.data.state.zones.every((z) => z.status !== 'uncovered'));
 
     // 12. Rehearsal toggle
     const reh = await h.api('POST', '/api/demo/rehearsal', { enabled: true });
