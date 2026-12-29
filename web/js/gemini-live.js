@@ -134,7 +134,14 @@
       frameTimer = setInterval(sendCameraFrame, FRAME_INTERVAL_MS);
     }
 
+    // A live call that drops reconnects by itself up to 3 times before the tap-to-talk backup.
+    var reconnects = 0;
     function enterBackup() {
+      if (mode === 'live' && !stopRequested && reconnects < 3) {
+        reconnects++;
+        connect();
+        return;
+      }
       teardownWsOnly();
       transcript = '';
       setState('backup', 'Tap to talk, then tap again to send.');
@@ -650,6 +657,11 @@
     }
 
     function start() {
+      reconnects = 0;
+      connect();
+    }
+
+    function connect() {
       var gen = ++generation;
       stopRequested = false;
       teardownWsOnly();
