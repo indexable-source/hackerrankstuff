@@ -109,6 +109,7 @@
 
     startLiveBtn: $('startLiveBtn'),
     startLiveLabel: $('startLiveLabel'),
+    edgeSpeakBtn: $('edgeSpeakBtn'),
     muteMicBtn: $('muteMicBtn'),
     useDemoCamBtn: $('useDemoCamBtn'),
 
@@ -1152,9 +1153,16 @@
       } else if (info.mode === 'connecting') {
         els.startLiveLabel.textContent = 'Connecting Gemini Live...';
       } else if (info.mode === 'rehearsal') {
-        els.startLiveLabel.textContent = 'Rehearsal Voice Active — Stop';
+        els.startLiveLabel.textContent = 'Edge AI Active — Stop';
       } else {
         els.startLiveLabel.textContent = 'Start Live Voice + Cam';
+      }
+      if (els.edgeSpeakBtn) {
+        // Gemini Live already listens; a clip would drop the live session.
+        els.edgeSpeakBtn.disabled = info.mode === 'live' || info.mode === 'connecting';
+        els.edgeSpeakBtn.classList.toggle('recording', Boolean(info.edgeRecording));
+        els.edgeSpeakBtn.classList.toggle('busy', Boolean(info.edgeBusy));
+        els.edgeSpeakBtn.textContent = info.edgeRecording ? 'Stop & Send' : (info.edgeBusy ? 'Analyzing...' : 'Speak (Edge AI)');
       }
       if (els.muteMicBtn) {
         els.muteMicBtn.classList.toggle('hidden', !active);
@@ -1296,6 +1304,14 @@
         }
         var forceRehearsal = Boolean(app.latestState && app.latestState.rehearsalMode);
         app.geminiLive.start({ forceRehearsal: forceRehearsal });
+      });
+    }
+
+    if (els.edgeSpeakBtn) {
+      els.edgeSpeakBtn.addEventListener('click', function () {
+        if (!app.geminiLive || typeof app.geminiLive.toggleEdgeVoiceClip !== 'function') return;
+        vibrateDevice(60);
+        app.geminiLive.toggleEdgeVoiceClip();
       });
     }
 
@@ -1482,8 +1498,35 @@
     });
   }
 
+  // Every report uses the phone's real GPS once it locks. Far from Hyderabad, the KLH preset stays.
+  function startLiveLocation() {
+    if (!navigator.geolocation) return;
+    var home = { lat: KLH_DEFAULT.lat, lng: KLH_DEFAULT.lng };
+    var announced = false;
+    navigator.geolocation.watchPosition(function (pos) {
+      var lat = Number(pos.coords.latitude.toFixed(6));
+      var lng = Number(pos.coords.longitude.toFixed(6));
+      var near = Math.abs(lat - home.lat) < 0.7 && Math.abs(lng - home.lng) < 0.7;
+      if (near) {
+        KLH_DEFAULT.lat = lat;
+        KLH_DEFAULT.lng = lng;
+        KLH_DEFAULT.locationName = 'Live GPS ' + lat.toFixed(5) + ', ' + lng.toFixed(5);
+      }
+      if (!announced) {
+        announced = true;
+        showToast(near ? 'Live GPS locked' : 'Phone is outside Hyderabad: using KLH location');
+      }
+    }, function () {
+      if (!announced) {
+        announced = true;
+        showToast('GPS unavailable: using KLH location');
+      }
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  }
+
   function init() {
     wireEvents();
+    startLiveLocation();
     renderCardViews();
 
     // If URL opens directly with ?tab=judge (e.g. Judge QR code), open Judge Quick Report immediately!
@@ -1519,14 +1562,31 @@
       });
     }
 
-    // Initialize Gemini Live Multimodal Client
+    // Initialize Gemini Live + Cloudflare Edge AI Multimodal Client
     if (root.ResQGeminiLive) {
       app.geminiLive = root.ResQGeminiLive.create({
         siteName: (root.ResQCore && root.ResQCore.SITE_META && root.ResQCore.SITE_META.shortName) || 'KLH Hyderabad',
         getFrameDataUrl: captureSceneFrameDataUrl,
+        getActiveIncidentSummary: function () {
+          var inc = getActiveIncident();
+          return inc ? { id: inc.id, title: inc.title, severity: inc.severity, bleedingState: inc.bleedingState } : null;
+        },
         onStateChange: renderAiState,
         onToolCall: handleGeminiToolCall,
-        onVoiceFallbackPhrase: handleVoiceFallbackPhrase
+        onVoiceFallbackPhrase: handleVoiceFallbackPhrase,
+        onEdgeReply: function (replyText) {
+          if (!replyText || app.isSpeakingCard) return;
+          if (hasNativeBridge() && typeof root.ResQNative.speak === 'function') {
+            try { root.ResQNative.speak(replyText); return; } catch (_) {}
+          }
+          if (root.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+            try {
+              var u = new SpeechSynthesisUtterance(replyText);
+              u.lang = 'en-IN';
+              root.speechSynthesis.speak(u);
+            } catch (_) {}
+          }
+        }
       });
     }
 

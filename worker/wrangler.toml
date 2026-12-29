@@ -13,6 +13,11 @@ html_handling = "none"
 [vars]
 GEMINI_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
 DEMO_RESET_PIN = ""
+OSRM_URL = "https://router.project-osrm.org"
+
+# Cloudflare Workers AI binding (10,000 free neurons/day — Whisper STT + Vision + Intake LLM).
+[ai]
+binding = "AI"
 
 # Singleton Durable Object room backed by SQLite storage + WebSocket Hibernation.
 [[durable_objects.bindings]]

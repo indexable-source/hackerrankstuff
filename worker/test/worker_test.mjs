@@ -477,6 +477,44 @@ async function runTests() {
     const badRoute = await h.api('GET', '/api/route?fromLat=bad&fromLng=78.3&toLat=17.3&toLng=78.3');
     assert.equal(badRoute.res.status, 400);
 
+    // 16. Cloudflare Workers AI Edge Triage endpoint (/api/ai/triage)
+    const noAi = await h.api('POST', '/api/ai/triage', { transcript: 'My friend cut his hand' });
+    assert.equal(noAi.res.status, 200);
+    assert.equal(noAi.data.available, false);
+
+    h.env.AI = {
+      async run(model) {
+        if (model.includes('whisper')) {
+          return { text: 'It is still bleeding and soaking through the cloth' };
+        }
+        return {
+          response: JSON.stringify({
+            reply: 'Escalated to critical. Add a second clean pad on top and press firmly.',
+            toolCalls: [
+              { name: 'set_bleeding', args: { state: 'soaking', note: 'Soaking through cloth' } },
+              { name: 'escalate', args: { reason: 'Soaking through cloth', severity: 'critical' } },
+              { name: 'show_card', args: { cardId: 'bleeding_soaking', reason: 'Add second pad' } }
+            ]
+          })
+        };
+      }
+    };
+    const edgeHealth = await h.api('GET', '/api/health');
+    assert.equal(edgeHealth.data.cfAiConfigured, true);
+
+    const edgeTriage = await h.api('POST', '/api/ai/triage', {
+      audioBase64: Buffer.from('mock-audio-bytes').toString('base64'),
+      activeIncident: { id: 'INC-101', title: 'Palm Cut', severity: 'high', bleedingState: 'flowing' }
+    });
+    assert.equal(edgeTriage.res.status, 200);
+    assert.equal(edgeTriage.data.ok, true);
+    assert.equal(edgeTriage.data.provider, 'cloudflare-ai');
+    assert.match(edgeTriage.data.transcript, /soaking through/i);
+    assert.ok(edgeTriage.data.toolCalls.some((c) => c.name === 'set_bleeding' && c.args.state === 'soaking'));
+    assert.ok(edgeTriage.data.toolCalls.some((c) => c.name === 'escalate'));
+    assert.ok(edgeTriage.data.toolCalls.some((c) => c.name === 'show_card' && c.args.cardId === 'bleeding_soaking'));
+    delete h.env.AI;
+
     // Cleanup WS close handler
     h.getRoom().webSocketClose(resp.serverWs);
     const afterClose = await h.api('GET', '/api/state');

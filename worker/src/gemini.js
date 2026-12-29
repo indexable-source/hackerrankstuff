@@ -7,6 +7,8 @@ export const LIVE_MODEL_CANDIDATES = [
   'gemini-2.5-flash-native-audio-preview-12-2025',
   'gemini-2.5-flash-native-audio-latest',
   'gemini-3.1-flash-live-preview',
+  'gemini-live-1',
+  'gemini-live-duplex-1',
   'gemini-4-live'
 ];
 

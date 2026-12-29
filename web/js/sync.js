@@ -189,7 +189,8 @@
       }).join('&');
       return request('GET', '/api/route?' + q);
     },
-    getGeminiToken: function (payload) { return request('POST', '/api/gemini/token', payload || {}); }
+    getGeminiToken: function (payload) { return request('POST', '/api/gemini/token', payload || {}); },
+    aiTriage: function (payload) { return request('POST', '/api/ai/triage', payload || {}); }
   };
 
   if (typeof module !== 'undefined' && module.exports) {

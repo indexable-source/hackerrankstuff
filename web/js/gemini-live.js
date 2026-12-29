@@ -75,9 +75,11 @@
     var opts = options || {};
     var siteName = opts.siteName || 'KLH Hyderabad';
     var getFrameDataUrl = typeof opts.getFrameDataUrl === 'function' ? opts.getFrameDataUrl : function () { return null; };
+    var getActiveIncidentSummary = typeof opts.getActiveIncidentSummary === 'function' ? opts.getActiveIncidentSummary : function () { return null; };
     var onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : function () {};
     var onToolCall = typeof opts.onToolCall === 'function' ? opts.onToolCall : function () { return Promise.resolve({ ok: true }); };
     var onVoiceFallbackPhrase = typeof opts.onVoiceFallbackPhrase === 'function' ? opts.onVoiceFallbackPhrase : function () {};
+    var onEdgeReply = typeof opts.onEdgeReply === 'function' ? opts.onEdgeReply : function () {};
 
     var mode = 'idle'; // 'idle' | 'connecting' | 'live' | 'rehearsal'
     var statusText = 'VOICE + CAM STANDBY';
@@ -88,6 +90,12 @@
     var aiSpeaking = false;
     var setupReady = false;
     var stopRequested = false;
+    var edgeRecording = false;
+    var edgeBusy = false;
+    var edgeRecorder = null;
+    var edgeRecStream = null;
+    var edgeRecTimer = null;
+    var lastEdgeTranscriptAt = 0;
 
     var ws = null;
     var micStream = null;
@@ -119,7 +127,9 @@
           transcript: transcript,
           micMuted: micMuted,
           micPaused: micPaused,
-          aiSpeaking: aiSpeaking
+          aiSpeaking: aiSpeaking,
+          edgeRecording: edgeRecording,
+          edgeBusy: edgeBusy
         });
       } catch (_) {}
     }
@@ -385,28 +395,36 @@
 
     function handleToolCalls(functionCalls) {
       if (!Array.isArray(functionCalls) || !functionCalls.length) return;
-      var tasks = functionCalls.map(function (call) {
-        var name = call && call.name ? String(call.name) : '';
-        var args = (call && call.args && typeof call.args === 'object') ? call.args : {};
-        return Promise.resolve()
-          .then(function () { return onToolCall(name, args); })
-          .then(function (res) {
-            return {
-              id: call.id,
-              name: name,
-              response: { result: res || { ok: true } }
-            };
-          })
-          .catch(function (err) {
-            return {
-              id: call.id,
-              name: name,
-              response: { result: { ok: false, error: err && err.message ? err.message : 'tool error' } }
-            };
+      // Execute tool calls sequentially so set_incident creates activeIncidentId
+      // before subsequent set_bleeding / escalate / show_card / add_observation calls run.
+      var functionResponses = [];
+      var chain = Promise.resolve();
+      for (var i = 0; i < functionCalls.length; i++) {
+        (function (call) {
+          var name = call && call.name ? String(call.name) : '';
+          var args = (call && call.args && typeof call.args === 'object') ? call.args : {};
+          chain = chain.then(function () {
+            return Promise.resolve()
+              .then(function () { return onToolCall(name, args); })
+              .then(function (res) {
+                functionResponses.push({
+                  id: call.id,
+                  name: name,
+                  response: { result: res || { ok: true } }
+                });
+              })
+              .catch(function (err) {
+                functionResponses.push({
+                  id: call.id,
+                  name: name,
+                  response: { result: { ok: false, error: err && err.message ? err.message : 'tool error' } }
+                });
+              });
           });
-      });
+        })(functionCalls[i]);
+      }
 
-      Promise.all(tasks).then(function (functionResponses) {
+      chain.then(function () {
         sendJson({
           toolResponse: {
             functionResponses: functionResponses
@@ -572,6 +590,13 @@
           if (action && (lastPhraseTrigger.action !== action || now - lastPhraseTrigger.at > 4500)) {
             lastPhraseTrigger = { action: action, at: now };
             try { onVoiceFallbackPhrase(latest, action); } catch (_) {}
+          } else {
+            // Also route final complete sentences through Cloudflare Edge AI when available
+            var isFinal = ev.results && ev.results[ev.results.length - 1] && ev.results[ev.results.length - 1].isFinal;
+            if (isFinal && latest.length >= 8 && !edgeBusy && now - lastEdgeTranscriptAt > 3500) {
+              lastEdgeTranscriptAt = now;
+              runEdgeTriage({ transcript: latest, analyzeImage: true });
+            }
           }
         };
         rec.onerror = function (ev) {
@@ -604,12 +629,144 @@
       transcript = '';
       var hasLocalVoice = Boolean(root.SpeechRecognition || root.webkitSpeechRecognition);
       var msg = reason || (hasLocalVoice
-        ? 'Local phrase voice + 1-tap controls ready.'
-        : 'Use 1-tap stage controls below.');
-      setState('rehearsal', 'REHEARSAL MODE — CANNED AI + 1-TAP CONTROLS', msg);
+        ? 'Cloudflare Edge AI + local voice + 1-tap controls ready.'
+        : 'Tap "Speak (Edge AI)" for Whisper + Vision triage, or use 1-tap buttons.');
+      setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', msg);
       if (hasLocalVoice && !micMuted && !micPaused) {
         startSpeechFallback();
       }
+    }
+
+    function executeEdgeResult(resp) {
+      if (!resp || !resp.ok) return resp;
+      if (resp.transcript) {
+        transcript = 'Heard: "' + resp.transcript + '"';
+      }
+      if (resp.visionNote) {
+        detail = 'Vision: ' + resp.visionNote;
+      }
+      emitState();
+
+      var calls = Array.isArray(resp.toolCalls) ? resp.toolCalls : [];
+      var chain = Promise.resolve();
+      for (var i = 0; i < calls.length; i++) {
+        (function (c) {
+          chain = chain.then(function () {
+            if (!c || !c.name) return null;
+            return Promise.resolve(onToolCall(c.name, c.args || {})).catch(function () { return null; });
+          });
+        })(calls[i]);
+      }
+
+      return chain.then(function () {
+        if (resp.reply) {
+          transcript = 'Edge AI: ' + resp.reply;
+          emitState();
+          // Only read generic reply if a show_card tool didn't already trigger the vetted card TTS
+          var showedCard = calls.some(function (c) { return c && c.name === 'show_card'; });
+          if (!showedCard) {
+            try { onEdgeReply(resp.reply); } catch (_) {}
+          }
+        }
+        return resp;
+      });
+    }
+
+    function runEdgeTriage(payload) {
+      if (!root.ResQSync || typeof root.ResQSync.aiTriage !== 'function') {
+        return Promise.resolve({ ok: false });
+      }
+      edgeBusy = true;
+      setState(mode === 'idle' ? 'rehearsal' : mode, 'EDGE AI ANALYZING...', 'Running Cloudflare Whisper + Vision triage');
+      var frame = null;
+      if (payload.analyzeImage !== false) {
+        try { frame = getFrameDataUrl(320, 240, 0.50); } catch (_) { frame = null; }
+      }
+      var reqBody = {
+        transcript: payload.transcript || '',
+        audioBase64: payload.audioBase64 || '',
+        imageDataUrl: frame || '',
+        analyzeImage: Boolean(frame),
+        activeIncident: getActiveIncidentSummary()
+      };
+      return root.ResQSync.aiTriage(reqBody)
+        .then(function (resp) {
+          edgeBusy = false;
+          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', resp && resp.visionNote ? ('Vision: ' + resp.visionNote) : 'Cloudflare Edge AI ready');
+          return executeEdgeResult(resp);
+        })
+        .catch(function (err) {
+          edgeBusy = false;
+          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'Edge AI fallback (' + (err && err.message ? err.message : 'offline') + ')');
+          return { ok: false };
+        });
+    }
+
+    function stopEdgeRecording() {
+      if (edgeRecTimer) { clearTimeout(edgeRecTimer); edgeRecTimer = null; }
+      if (edgeRecorder && edgeRecorder.state === 'recording') {
+        try { edgeRecorder.stop(); } catch (_) {}
+      }
+      edgeRecording = false;
+      emitState();
+    }
+
+    function toggleEdgeVoiceClip() {
+      if (edgeBusy) return Promise.resolve({ busy: true });
+      if (edgeRecording) {
+        stopEdgeRecording();
+        return Promise.resolve({ stopped: true });
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        // Fallback: run instant front-cam vision triage without audio clip
+        return runEdgeTriage({ transcript: '', analyzeImage: true });
+      }
+      stopSpeechFallback();
+      return navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        .then(function (stream) {
+          edgeRecStream = stream;
+          var chunks = [];
+          var mimeType = '';
+          if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+            mimeType = 'audio/webm;codecs=opus';
+          } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) {
+            mimeType = 'audio/webm';
+          }
+          edgeRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+          edgeRecording = true;
+          setState('rehearsal', 'LISTENING (EDGE AI)...', 'Speak now — tap again when done (max 5s)');
+
+          edgeRecorder.ondataavailable = function (ev) {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+          edgeRecorder.onstop = function () {
+            if (edgeRecTimer) { clearTimeout(edgeRecTimer); edgeRecTimer = null; }
+            edgeRecording = false;
+            if (edgeRecStream) {
+              var tr = edgeRecStream.getTracks();
+              for (var i = 0; i < tr.length; i++) tr[i].stop();
+              edgeRecStream = null;
+            }
+            if (!chunks.length) {
+              setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'No audio captured — try again');
+              return;
+            }
+            var blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+            var reader = new FileReader();
+            reader.onloadend = function () {
+              var dataUrl = String(reader.result || '');
+              runEdgeTriage({ audioBase64: dataUrl, analyzeImage: true });
+            };
+            reader.readAsDataURL(blob);
+          };
+          edgeRecorder.start();
+          edgeRecTimer = setTimeout(stopEdgeRecording, 5200);
+          return { recording: true };
+        })
+        .catch(function () {
+          setState('rehearsal', 'EDGE AI LIVE (CLOUDFLARE AI)', 'Mic blocked — analyzing camera frame only');
+          return runEdgeTriage({ transcript: '', analyzeImage: true });
+        });
     }
 
     function start(startOpts) {
@@ -796,6 +953,8 @@
       stop: stop,
       pauseMic: pauseMic,
       setMicMuted: setMicMuted,
+      toggleEdgeVoiceClip: toggleEdgeVoiceClip,
+      runEdgeTriage: runEdgeTriage,
       getMode: function () { return mode; },
       isActive: function () { return mode === 'live' || mode === 'connecting' || mode === 'rehearsal'; },
       isMicMuted: function () { return micMuted; },

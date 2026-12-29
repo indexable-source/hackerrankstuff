@@ -394,10 +394,11 @@
   background: #fbbf24;
 }
 
+.voice-edge-btn,
 .voice-mute-btn,
 .voice-demo-btn {
   min-height: 42px;
-  padding: 8px 12px;
+  padding: 8px 11px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-dark);
   background: var(--bg-dark-raised);
@@ -407,6 +408,25 @@
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.voice-edge-btn {
+  border-color: #3b82f6;
+  background: #1e3a8a;
+  color: #dbeafe;
+}
+
+.voice-edge-btn.recording {
+  border-color: #f87171;
+  background: var(--sig-critical);
+  color: #ffffff;
+  animation: resq-blink 0.8s infinite;
+}
+
+.voice-edge-btn.busy {
+  border-color: #f59e0b;
+  background: #78350f;
+  color: #fef3c7;
 }
 
 .voice-mute-btn.muted {

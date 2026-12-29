@@ -77,5 +77,31 @@ export async function computeRoute(env, params = {}) {
     }
   }
 
+  // Keyless live road routing (OpenStreetMap data) when OSRM_URL is configured.
+  const osrmUrl = env && typeof env.OSRM_URL === 'string' ? env.OSRM_URL.trim() : '';
+  if (osrmUrl && typeof fetchImpl === 'function') {
+    try {
+      const res = await fetchImpl(
+        `${osrmUrl}/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`,
+        { headers: { 'User-Agent': 'emergency-routing-demo' }, signal: AbortSignal.timeout(ORS_TIMEOUT_MS) }
+      );
+      const data = res.ok ? await res.json() : null;
+      const route = data && data.code === 'Ok' && data.routes ? data.routes[0] : null;
+      const coords = route ? route.geometry.coordinates.map(([lng, lat]) => [lat, lng]) : [];
+      if (coords.length >= 2) {
+        return {
+          coords,
+          distanceM: Math.round(route.distance),
+          durationMin: Math.max(1, Math.round(route.duration / 6) / 10),
+          label: 'OpenStreetMap road route (no live traffic)',
+          source: 'osrm',
+          simulatedTraffic: false
+        };
+      }
+    } catch (_) {
+      // Fall back to the preloaded corridors below.
+    }
+  }
+
   return routesCache.buildRoadFallback(fromLat, fromLng, toLat, toLng, unitId);
 }

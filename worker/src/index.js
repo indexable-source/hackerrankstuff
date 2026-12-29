@@ -4,6 +4,7 @@
 import { ResQLinkRoom } from './room.js';
 import { mintEphemeralToken } from './gemini.js';
 import { computeRoute } from './routes.js';
+import { runEdgeTriage } from './cf-ai.js';
 
 export { ResQLinkRoom };
 
@@ -66,8 +67,9 @@ export default {
         return jsonApi({
           ok: true,
           service: 'resqlink-demo',
-          version: '0.0.1',
+          version: '0.0.2',
           geminiConfigured: Boolean(env && env.GEMINI_API_KEY && String(env.GEMINI_API_KEY).trim()),
+          cfAiConfigured: Boolean(env && env.AI && typeof env.AI.run === 'function'),
           orsConfigured: Boolean(env && env.ORS_API_KEY && String(env.ORS_API_KEY).trim()),
           resetPinRequired: Boolean(env && env.DEMO_RESET_PIN && String(env.DEMO_RESET_PIN).trim()),
           ts: Date.now()
@@ -92,6 +94,12 @@ export default {
       if (method === 'POST' && (pathname === '/api/gemini/token' || pathname === '/api/gemini/token/')) {
         const body = await readOptionalJson(request);
         const result = await mintEphemeralToken(env, body);
+        return jsonApi(result);
+      }
+
+      if (method === 'POST' && (pathname === '/api/ai/triage' || pathname === '/api/ai/triage/')) {
+        const body = await readOptionalJson(request);
+        const result = await runEdgeTriage(env, body);
         return jsonApi(result);
       }
 

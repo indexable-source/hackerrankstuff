@@ -80,11 +80,14 @@
         </div>
       </div>
 
-      <!-- Primary Gemini Live Voice + Cam Control Bar -->
+      <!-- Primary Gemini Live + Cloudflare Edge AI Voice & Cam Control Bar -->
       <div class="voice-bar">
         <button type="button" class="voice-start-btn" id="startLiveBtn">
           <span class="voice-pulse" id="voicePulse"></span>
           <span id="startLiveLabel">Start Live Voice + Cam</span>
+        </button>
+        <button type="button" class="voice-edge-btn" id="edgeSpeakBtn" title="Record voice + front-cam frame for Cloudflare Edge AI triage">
+          Speak (Edge AI)
         </button>
         <button type="button" class="voice-mute-btn hidden" id="muteMicBtn" aria-pressed="false">
           Mute Mic
